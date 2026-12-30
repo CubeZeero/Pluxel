@@ -11,7 +11,7 @@ manifest information (name, author, version, type, and so on).
 ## How to add
 
 - **Drag & drop** — Drop a `.ppf` file onto the window
-- **From the menu** — Top menu **File → Add package (.ppf)**
+- **Toolbar** — Choose **Add → Package (.ppf)**
 
 Before importing, a preview shows the packages, bundles and included files.
 Choose **Import** to confirm or cancel to leave the library unchanged.

@@ -16,6 +16,7 @@ icon: material/cog-play
 | Script | Scripts |
 | ScriptUI panel | Scripts › ScriptUI Panels |
 | Effect plugin | Plug-ins |
+| AEGP | MediaCore (shared) |
 | CEP extension | CEP Extensions |
 | Installer | Run (individually) |
 
@@ -58,7 +59,7 @@ folder or custom folders).
     - Helper mode keeps only an authorization flag in memory; Pluxel does not store your password or biometric data.
     - Use **Lock authentication session** to lock manually, or **Remove helper** to return to the legacy mode.
 
-    Privileged helper writes are limited to standard AE **Scripts / Plug-ins** destinations, including ScriptUI Panels and Effects subfolders.
+    Privileged helper writes are limited to standard AE **Scripts / Plug-ins** destinations, including ScriptUI Panels and Effects subfolders, and the shared **MediaCore** folder.
     Snapshots are limited to **128 MiB** per batch. For protected custom destinations, mixed CEP batches or larger snapshots, remove the helper and use legacy authorization.
     User-writable destinations do not need administrator authorization.
 
@@ -76,6 +77,9 @@ folder or custom folders).
 
 After swapping files, press **Update** to **reinstall the latest files** into
 the recorded install location.
+
+Pluxel installs AEGPs once into the shared **MediaCore** folder. Compatible After Effects versions use the same files.
+Updating an older per-version installation moves it to MediaCore and removes the old copies tracked by Pluxel.
 
 ## How "installed" is determined
 
@@ -105,7 +109,7 @@ Existing files and install conflicts require confirmation before overwriting.
 See [Integrity, revisions & history](maintenance.md) to check for modified or missing files and to reinstall an older revision.
 
 PDF manuals and similar documentation are not copied into AE.
-You may store `.aex` on macOS or `.plugin` on Windows, but cannot install a platform-specific effect on the other OS.
+You may store `.aex` on macOS or `.plugin` on Windows, but cannot install a platform-specific effect or AEGP on the other OS.
 
 ## Multi-select mode
 

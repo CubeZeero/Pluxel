@@ -6,6 +6,27 @@ icon: material/history
 
 Changes for each Pluxel release.
 
+## 1.3.0
+
+### AEGP support
+
+- Added **AEGP** as an installation type for `.plugin` and `.aex` files. Pluxel installs AEGPs once in the shared **MediaCore** folder. Standard effects still go to each AE version’s **Plug-ins** folder.
+- Added AEGP filtering, type colors, bundling and batch installation.
+- PPF exports and imports now preserve the AEGP type. Use `--kind aegp` when creating a package from the command line.
+- The macOS helper now supports installing and removing AEGPs in MediaCore.
+
+### Bundle browsing
+
+- In both grid and list views, **All** shows each bundle as one item, and **Bundled** shows only bundles.
+- Open a bundle to search and select its packages. **Back** restores the previous filter and search.
+- Find bundles in the package list by searching their members’ names, authors, descriptions or tags.
+
+### Fixes
+
+- Fixed duplicate files left in locations managed by Pluxel after switching between Effect and AEGP and reinstalling.
+- Fixed installation failures caused by unrelated symbolic links in shared folders such as the CEP extensions directory.
+- Fixed package names disappearing in list view when the window was narrow.
+
 ## 1.2.2
 
 - Fixed an extraction failure during in-app updates on macOS

@@ -9,7 +9,7 @@ Register scripts and plugins into your Pluxel library.
 ## How to add
 
 - **Drag & drop** — Drop files or folders onto the Pluxel window
-- **From the menu** — Top menu **File → Add scripts & plugins**
+- **Toolbar** — Choose **Add → Script / Plugin**
 
 Drop a whole folder to register its contents as a single item.
 
@@ -20,11 +20,19 @@ Drop a whole folder to register its contents as a single item.
 | Script | `.jsx` / `.js` / `.jsxbin` |
 | ScriptUI panel | `.jsx` / `.jsxbin` |
 | Effect plugin | `.plugin` / `.aex` |
+| AEGP | `.plugin` / `.aex` (select the type) |
 | CEP extension | `.zxp` |
 | Installer | `.pkg` / `.exe` / `.msi` |
 
 The type is detected automatically on add. If it's wrong, change the
 **install type** in [Editing details](edit-details.md).
+
+## Adding an AEGP
+
+AEGPs are native plugins that extend menus, project operations and other application features.
+They share the `.plugin` / `.aex` extensions with effects, so the extension alone cannot distinguish them.
+After adding one, enter edit mode in its detail panel, select **Install type → AEGP**, and save.
+A PPF with `install_as: "aegp"` is recognized as an AEGP on import.
 
 ## Bundling companion files
 

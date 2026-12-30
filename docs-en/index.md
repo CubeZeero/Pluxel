@@ -38,6 +38,7 @@ icon: lucide/rocket
 | Script | `.jsx` / `.js` / `.jsxbin` | Scripts |
 | ScriptUI panel | `.jsx` / `.jsxbin` | Scripts › ScriptUI Panels |
 | Effect plugin | `.plugin` / `.aex` | Plug-ins |
+| AEGP | `.plugin` / `.aex` (select the type) | MediaCore (shared) |
 | CEP extension | `.zxp` | CEP Extensions |
 | Installer | `.pkg` / `.exe` / `.msi` | Run (individually) |
 

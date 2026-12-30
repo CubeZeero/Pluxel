@@ -80,7 +80,7 @@ pluxel package --name "MyEffect" --version 1.0.0 --banner "./images/My artwork.p
 | `--description <説明>` | 説明 |
 | `--homepage <URL>` | ホームページ |
 | `--banner <画像パス>` | バナー画像（PNG / JPG / JPEG / WebP、最大32 MiB） |
-| `--kind <種類>` | `script` / `script-ui-panel` / `plugin` / `zxp` / `installer`(省略時は**自動判別**) |
+| `--kind <種類>` | `script` / `script-ui-panel` / `plugin` / `aegp` / `zxp` / `installer`(省略時は**自動判別**) |
 | `--out <パス>` | 出力先(省略時は `./<name>.ppf`) |
 | `-h`, `--help` | ヘルプを表示 |
 
@@ -97,6 +97,17 @@ pluxel package --name "MyEffect" --version 1.0.0 --banner "./images/My artwork.p
 
 - 対応形式のファイルが **1 つも無い**場合はエラーになります(`--kind` で明示指定も可能)。
 - `.ffx` プリセットや画像などの**付随ファイルは、対応形式のファイルと一緒に同梱**できます。
+
+## AEGPの種類を指定する
+
+AEGPは拡張子から自動判別できないため、`--kind aegp` を指定します。
+種類はマニフェストの `install_as` に記録され、Pluxelで読み込むときも保持されます。
+
+```sh
+pluxel package --name "MyAEGP" --kind aegp --out ./MyAEGP.ppf MyAEGP.plugin
+```
+
+Windows用の場合は、入力を `MyAEGP.aex` に置き換えてください。
 
 ## 例
 

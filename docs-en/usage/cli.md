@@ -80,7 +80,7 @@ image as a positional input produces a conflict error.
 | `--description <TEXT>` | Description |
 | `--homepage <URL>` | Homepage URL |
 | `--banner <PATH>` | Banner image (PNG / JPG / JPEG / WebP, up to 32 MiB) |
-| `--kind <KIND>` | `script` / `script-ui-panel` / `plugin` / `zxp` / `installer` (**auto-detected** when omitted) |
+| `--kind <KIND>` | `script` / `script-ui-panel` / `plugin` / `aegp` / `zxp` / `installer` (**auto-detected** when omitted) |
 | `--out <PATH>` | Output path (defaults to `./<name>.ppf`) |
 | `-h`, `--help` | Show help |
 
@@ -97,6 +97,17 @@ When `--kind` is omitted, the kind is auto-detected from the input file extensio
 
 - If **none** of the inputs is a supported type, it errors (you can pass `--kind` explicitly).
 - Companion files such as `.ffx` presets and images can be **bundled together** with a supported file.
+
+## Selecting the AEGP kind
+
+AEGPs cannot be identified by extension alone. Specify `--kind aegp` explicitly.
+The kind is recorded in the manifest's `install_as` field and preserved when imported into Pluxel.
+
+```sh
+pluxel package --name "MyAEGP" --kind aegp --out ./MyAEGP.ppf MyAEGP.plugin
+```
+
+For a Windows plugin, replace the input with `MyAEGP.aex`.
 
 ## Example
 

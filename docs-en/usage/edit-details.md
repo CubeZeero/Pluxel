@@ -10,7 +10,7 @@ information and file structure.
 ## What you can edit
 
 - **Name / version / author / homepage / description / tags**
-- **Install type** — Script / ScriptUI panel / Effect / CEP extension, etc.
+- **Install type** — Script / ScriptUI panel / Effect / AEGP / CEP extension, etc.
 - **Banner image** — change or remove
 
 Press **Save** to confirm or **Cancel** to revert.

@@ -17,7 +17,7 @@ data such as tags is omitted from the output.
 
 Group several items into one bundle and export it as `.ppf`.
 
-- Bundleable types: **Script / ScriptUI panel / Effect plugin / CEP extension**
+- Bundleable types: **Script / ScriptUI panel / Effect plugin / AEGP / CEP extension**
 - **Installers** (`.pkg` / `.exe` / `.msi`) cannot be bundled (handled individually)
 
 ## Backing up the whole library
