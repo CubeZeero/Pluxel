@@ -1,4 +1,5 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { version } from "../../package.json";
 import { Modal } from "./Modal";
 import { useT } from "../lib/i18n";
 import appIcon from "../assets/app-icon.png";
@@ -24,7 +25,7 @@ export function AboutModal({ onClose }: { onClose: () => void }) {
       <div className="about">
         <img className="about-logo" src={appIcon} alt="" draggable={false} />
         <h3>Pluxel</h3>
-        <p className="about-ver">version 1.2.2</p>
+        <p className="about-ver">version {version}</p>
         <p className="about-desc">{t("about.desc")}</p>
         <ul className="about-list">
           <li>{t("about.list1")}</li>

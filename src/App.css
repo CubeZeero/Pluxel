@@ -42,6 +42,7 @@
   --kind-script: #5b8cff;
   --kind-script-ui-panel: #2bc4b4;
   --kind-plugin: #f2a53c;
+  --kind-aegp: #ec6bb0;
   --kind-zxp: #a978f5;
   --kind-installer: #ef5d63;
   --kind-unknown: #8a93a6;
@@ -49,6 +50,7 @@
 .kind-script { --k: var(--kind-script); }
 .kind-script-ui-panel { --k: var(--kind-script-ui-panel); }
 .kind-plugin { --k: var(--kind-plugin); }
+.kind-aegp { --k: var(--kind-aegp); }
 .kind-zxp { --k: var(--kind-zxp); }
 .kind-installer { --k: var(--kind-installer); }
 .kind-unknown { --k: var(--kind-unknown); }
@@ -197,10 +199,9 @@ img {
 .toolbar {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 9px 14px;
-  background: var(--bg-2);
-  border-bottom: 1px solid var(--line);
+  gap: 18px;
+  padding: 14px 20px;
+  background: var(--bg);
   flex-shrink: 0;
 }
 .brand {
@@ -215,8 +216,9 @@ img {
   flex-shrink: 0;
 }
 .brand-name {
-  font-weight: 700;
+  font-weight: 600;
   font-size: 16px;
+  letter-spacing: -0.4px;
 }
 .toolbar-search {
   position: relative;
@@ -276,6 +278,8 @@ img {
   flex: 1;
   display: flex;
   min-height: 0;
+  gap: 16px;
+  padding: 0 16px 16px;
 }
 
 /* ---------- Library pane (grid/list + footer) ---------- */
@@ -285,6 +289,9 @@ img {
   min-height: 0;
   display: flex;
   flex-direction: column;
+  background: var(--bg-2);
+  border-radius: var(--radius);
+  overflow: hidden;
 }
 .library-footer {
   flex-shrink: 0;
@@ -345,6 +352,37 @@ img {
    narrow (no lone right-aligned second row). */
 .bundled-chip .bi {
   font-size: 12px;
+}
+
+.group-heading {
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 12px;
+}
+.group-heading strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.group-heading > :is(button, span) {
+  flex-shrink: 0;
+}
+.group-heading > span, .package-group .bi-chevron-right {
+  color: var(--text-dim);
+  font-size: 12px;
+}
+.package-group .card-kind::before {
+  display: none;
+}
+.package-group .card-info {
+  position: relative;
+  padding-right: 34px;
+}
+.package-group .card-info .bi-chevron-right {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
 }
 
 /* ---------- Segmented toggle (settings language) ---------- */
@@ -435,23 +473,20 @@ code {
   display: block;
   text-align: left;
   width: 100%;
-  max-width: 400px;
-  background: var(--bg-2);
-  border: 1px solid var(--line);
+  background: var(--bg-3);
+  border: 1px solid transparent;
   border-radius: var(--radius);
   overflow: hidden;
   padding: 0;
   color: var(--text);
   cursor: pointer;
-  transition: border-color 0.12s, transform 0.08s, box-shadow 0.12s;
+  transition: border-color 0.12s, box-shadow 0.12s;
 }
 .card:hover {
   border-color: var(--line-2);
-  transform: translateY(-2px);
 }
 .card.selected {
   border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
 }
 .card.checked {
   border-color: var(--accent);
@@ -576,7 +611,7 @@ code {
   align-items: center;
   justify-content: center;
   padding: 0 14px;
-  background: linear-gradient(135deg, var(--bg-3), var(--bg-2));
+  background: var(--bg-3);
 }
 .card-banner-fallback span {
   font-size: 15px;
@@ -643,6 +678,7 @@ code {
 
 /* ---------- List view ---------- */
 .list-view {
+  container-type: inline-size;
   flex: 1;
   overflow-y: auto;
   padding: 14px 18px;
@@ -712,6 +748,9 @@ code {
   text-overflow: ellipsis;
 }
 .row-meta {
+  max-width: 195px;
+  overflow: hidden;
+  white-space: nowrap;
   display: flex;
   gap: 10px;
   flex-shrink: 0;
@@ -753,11 +792,12 @@ code {
   color: var(--success);
 }
 
-@media (max-width: 720px) {
-  .row-meta,
-  .row-kind {
-    display: none;
-  }
+/* Keep names readable beside the fixed detail panel, including in bundles. */
+@container (max-width: 630px) {
+  .row-meta { display: none; }
+}
+@container (max-width: 465px) {
+  .row-kind { width: 8px; }
 }
 
 /* ---------- Bundles ---------- */
@@ -861,10 +901,12 @@ code {
 .detail {
   width: 384px;
   flex-shrink: 0;
-  border-left: 1px solid var(--line);
   background: var(--bg-2);
   display: flex;
   flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
 }
 .detail.empty {
   align-items: center;
@@ -910,7 +952,7 @@ code {
   align-items: center;
   justify-content: center;
   padding: 0 20px;
-  background: linear-gradient(135deg, var(--bg-3), var(--bg));
+  background: var(--bg-3);
 }
 .detail-banner-fallback span {
   font-size: 18px;
@@ -1285,7 +1327,7 @@ code {
   color: var(--accent-ink);
 }
 .doc-tag {
-  background: var(--surface-2, rgba(127, 127, 127, 0.18));
+  background: rgba(127, 127, 127, 0.18);
   color: var(--text-faint);
 }
 .file-name .bi {
@@ -1398,12 +1440,14 @@ code {
 .modal {
   max-width: 92vw;
   max-height: 88vh;
-  overflow-y: auto;
   background: var(--bg-2);
   border: 1px solid var(--line-2);
   border-radius: var(--radius);
   box-shadow: 0 18px 50px var(--shadow);
   animation: pop 0.16s ease;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 .modal-head {
   display: flex;
@@ -1411,6 +1455,7 @@ code {
   justify-content: space-between;
   padding: 14px 16px;
   border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
 }
 .modal-head h2 {
   margin: 0;
@@ -1419,6 +1464,8 @@ code {
 }
 .modal-body {
   padding: 16px;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 /* ---------- Update modal ---------- */
@@ -1439,14 +1486,14 @@ code {
   overflow: auto;
   padding: 10px 12px;
   border-radius: var(--radius);
-  background: var(--surface-2, rgba(127, 127, 127, 0.1));
+  background: rgba(127, 127, 127, 0.1);
   font-size: 12px;
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
 }
 .update-error {
-  color: var(--danger, #f0616d);
+  color: var(--error);
 }
 .update-progress {
   margin-top: 16px;
@@ -1454,7 +1501,7 @@ code {
 .update-bar {
   height: 8px;
   border-radius: var(--radius);
-  background: var(--surface-2, rgba(127, 127, 127, 0.2));
+  background: rgba(127, 127, 127, 0.2);
   overflow: hidden;
 }
 .update-bar-fill {
@@ -1467,7 +1514,7 @@ code {
   display: block;
   margin-top: 6px;
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--text-dim);
 }
 .settings-section {
   margin-bottom: 20px;
@@ -1675,7 +1722,7 @@ code {
   white-space: nowrap;
 }
 .about-copyright {
-  color: var(--text-muted);
+  color: var(--text-dim);
   font-size: 12px;
   margin: 0 0 2px;
 }
@@ -1826,56 +1873,7 @@ code {
   border: 2px solid var(--bg);
 }
 
-/* Quiet surfaces, with color reserved for package classification. */
-.toolbar {
-  padding: 14px 20px;
-  background: var(--bg);
-  border: 0;
-  gap: 18px;
-}
-.brand-name {
-  font-weight: 600;
-  letter-spacing: -0.4px;
-}
-.body {
-  gap: 16px;
-  padding: 0 16px 16px;
-}
-.library-pane {
-  background: var(--bg-2);
-  border-radius: var(--radius);
-  overflow: hidden;
-}
-.detail {
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  overflow: hidden;
-}
-.card {
-  max-width: none;
-  border-radius: var(--radius);
-  border-color: transparent;
-  background: var(--bg-3);
-}
-.card:hover {
-  transform: none;
-  border-color: var(--line-2);
-}
-.card.selected {
-  border-color: var(--accent);
-  box-shadow: none;
-}
-.card-banner-fallback, .detail-banner-fallback {
-  background: var(--bg-3);
-}
-.modal {
-  border-radius: var(--radius);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-.modal-head { flex-shrink: 0; }
-.modal-body { min-height: 0; overflow-y: auto; }
+/* ---------- Type colors ---------- */
 .kind-colors {
   display: flex;
   flex-direction: column;

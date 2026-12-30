@@ -4,6 +4,7 @@ export type PackageKind =
   | "script"
   | "script-ui-panel"
   | "plugin"
+  | "aegp"
   | "zxp"
   | "installer"
   | "unknown";
@@ -24,7 +25,7 @@ export interface PackageFile {
   size: number;
 }
 
-export interface InstallRecord {
+interface InstallRecord {
   id: string;
   label: string;
   kind: PackageKind;
@@ -104,9 +105,9 @@ export interface InstallConflict {
 }
 
 /** Kinds eligible for bundling / batch install: everything that is copy-installed
- * into AE (scripts, ScriptUI panels, effect plugins, .zxp). Native installers
+ * into AE (scripts, ScriptUI panels, native plugins, .zxp). Native installers
  * (.pkg/.exe/.msi) are run individually, not bundled or batch-installed. */
-export const BUNDLEABLE_KINDS: PackageKind[] = ["plugin", "script", "script-ui-panel", "zxp"];
+const BUNDLEABLE_KINDS: PackageKind[] = ["plugin", "aegp", "script", "script-ui-panel", "zxp"];
 export const isBundleable = (k: PackageKind) => BUNDLEABLE_KINDS.includes(k);
 
 export interface AeInstallation {
@@ -123,6 +124,7 @@ export const KIND_LABELS: Record<PackageKind, string> = {
   script: "Script (.jsx)",
   "script-ui-panel": "ScriptUI Panel",
   plugin: "Effect (.plugin/.aex)",
+  aegp: "AEGP (.plugin/.aex)",
   zxp: "Plugin (.zxp)",
   installer: "Installer (.pkg/.exe)",
   unknown: "Other",
@@ -132,6 +134,7 @@ export const KIND_TARGETS: Record<PackageKind, string> = {
   script: "Scripts",
   "script-ui-panel": "Scripts › ScriptUI Panels",
   plugin: "Plug-ins",
+  aegp: "MediaCore",
   zxp: "CEP Extensions",
   installer: "System installer",
   unknown: "Scripts",
@@ -142,6 +145,7 @@ export const KIND_ORDER: PackageKind[] = [
   "script",
   "script-ui-panel",
   "plugin",
+  "aegp",
   "zxp",
   "installer",
   "unknown",
@@ -152,6 +156,7 @@ export const KIND_I18N: Record<PackageKind, string> = {
   script: "kind.script",
   "script-ui-panel": "kind.scriptui",
   plugin: "kind.plugin",
+  aegp: "kind.aegp",
   zxp: "kind.zxp",
   installer: "kind.installer",
   unknown: "kind.unknown",

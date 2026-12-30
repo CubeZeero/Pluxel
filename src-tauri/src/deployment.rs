@@ -60,7 +60,7 @@ pub(crate) fn validate_tree(path: &Path) -> AppResult<()> {
     Ok(())
 }
 
-pub(crate) fn validate_target(path: &Path) -> AppResult<()> {
+fn validate_target_path(path: &Path) -> AppResult<()> {
     if !path.is_absolute()
         || path.parent().is_none()
         || path.components().any(|c| matches!(c, Component::ParentDir))
@@ -115,9 +115,9 @@ pub(crate) fn validate_target(path: &Path) -> AppResult<()> {
                     parent.display()
                 )));
             }
-            Ok(meta) if parent != path && !meta.is_dir() => {
+            Ok(meta) if !meta.is_dir() && (parent != path || !meta.is_file()) => {
                 return Err(AppError::msg(format!(
-                    "Destination parent is not a directory: {}",
+                    "Unsafe deployment path component: {}",
                     parent.display()
                 )))
             }
@@ -126,6 +126,11 @@ pub(crate) fn validate_target(path: &Path) -> AppResult<()> {
             Err(e) => return Err(e.into()),
         }
     }
+    Ok(())
+}
+
+pub(crate) fn validate_target(path: &Path) -> AppResult<()> {
+    validate_target_path(path)?;
     if path.symlink_metadata().is_ok() {
         validate_tree(path)?;
     }
@@ -210,6 +215,20 @@ struct Plan {
     update: bool,
 }
 
+/// Reclassifying a native plug-in replaces its previous location in the same
+/// AE installation, so AE never loads both Effects/Foo and Plug-ins/Foo.
+fn replaces_record(new: &InstallRecord, old: &InstallRecord, mediacore: &Path) -> bool {
+    key(Path::new(&new.target_dir)) == key(Path::new(&old.target_dir))
+        || (new.kind == PackageKind::Aegp && old.kind.is_native())
+        || (new.kind == PackageKind::Plugin
+            && old.kind == PackageKind::Aegp
+            && key(Path::new(&old.target_dir)) == key(mediacore))
+        || (new.kind.is_native()
+            && old.kind.is_native()
+            && new.kind != old.kind
+            && matches!((&new.ae, &old.ae), (Some(a), Some(b)) if key(Path::new(&a.root)) == key(Path::new(&b.root))))
+}
+
 /// Shared CEP targets may still be used by another surviving install record
 /// of this same package. An all-AE update replaces all of those records.
 fn held_elsewhere(
@@ -217,14 +236,13 @@ fn held_elsewhere(
     plans: &[Plan],
     owner: &str,
     path: &Path,
+    mediacore: &Path,
 ) -> bool {
     library.packages.iter().any(|pkg| {
         pkg.installs.iter().any(|record| {
             let survives = pkg.id != owner
                 || !plans.iter().any(|plan| {
-                    plan.pkg.id == pkg.id
-                        && key(Path::new(&plan.record.target_dir))
-                            == key(Path::new(&record.target_dir))
+                    plan.pkg.id == pkg.id && replaces_record(&plan.record, record, mediacore)
                 });
             survives
                 && record
@@ -240,6 +258,14 @@ fn held_elsewhere(
 pub fn apply(
     store: &LibraryStore,
     requests: &[(String, InstallParams)],
+) -> AppResult<Vec<Package>> {
+    apply_at(store, requests, &crate::ae::mediacore_dir())
+}
+
+pub(crate) fn apply_at(
+    store: &LibraryStore,
+    requests: &[(String, InstallParams)],
+    mediacore: &Path,
 ) -> AppResult<Vec<Package>> {
     let _guard = DEPLOYMENT_LOCK
         .lock()
@@ -265,7 +291,13 @@ pub fn apply(
         if !pkg.kind.bundleable() {
             return Err(AppError::msg("Use the package's standalone installer"));
         }
-        if pkg.kind == PackageKind::Plugin {
+        let primary = if pkg.kind == PackageKind::Aegp {
+            PackageKind::Aegp
+        } else {
+            params.kind.unwrap_or(pkg.kind)
+        };
+        let shared = primary == PackageKind::Aegp;
+        if pkg.kind.is_native() || shared {
             let has_mac = pkg.files.iter().any(|f| {
                 f.rel_path
                     .split('/')
@@ -278,7 +310,7 @@ pub fn apply(
             if (cfg!(target_os = "macos") && has_windows && !has_mac)
                 || (cfg!(target_os = "windows") && has_mac && !has_windows)
             {
-                return Err(AppError::msg("このエフェクトは別のOS向けです。保管はできますが、このOSにはインストールできません。"));
+                return Err(AppError::msg("このネイティブプラグインは別のOS向けです。保管はできますが、このOSにはインストールできません。"));
             }
         }
         if let Some(sub) = params
@@ -290,19 +322,23 @@ pub fn apply(
                 return Err(AppError::msg("Unsafe effect subfolder"));
             }
         }
-        let custom = params
-            .custom_dir
-            .as_deref()
-            .filter(|s| !s.trim().is_empty());
+        let custom = if shared {
+            None
+        } else {
+            params
+                .custom_dir
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+        };
         if elevated {
             if let Some(dir) = custom {
                 crate::paths::reject_privileged_dir(dir)?;
             }
         }
-        let primary = params.kind.unwrap_or(pkg.kind);
-        let target = match custom {
-            Some(dir) => PathBuf::from(dir),
-            None => crate::installer::route(
+        let target = match (shared, custom) {
+            (true, _) => mediacore.to_path_buf(),
+            (false, Some(dir)) => PathBuf::from(dir),
+            (false, None) => crate::installer::route(
                 params
                     .installation
                     .as_ref()
@@ -312,22 +348,30 @@ pub fn apply(
                 params.effect_subdir.as_deref(),
             ),
         };
-        validate_target(&target)?;
-        let paths = crate::commands::planned_paths(store, &pkg, params)?;
+        // A routing directory can contain unrelated extensions. Validate its
+        // path here and scan only the entries this deployment will modify.
+        validate_target_path(&target)?;
         let mut copies = Vec::new();
         for src in crate::installer::installable_entries(&store.files_dir(id))? {
             validate_target(&src)?;
             validate_tree(&src)?;
-            let dir = match custom {
-                Some(d) => PathBuf::from(d),
-                None => crate::installer::route(
+            let entry_kind = crate::installer::entry_kind(&src);
+            if shared && matches!(entry_kind, PackageKind::Zxp | PackageKind::Installer) {
+                return Err(AppError::msg(
+                    "AEGP と CEP 拡張・インストーラーは別のパッケージにしてください。",
+                ));
+            }
+            let dir = match (shared, custom) {
+                (true, _) => target.clone(),
+                (false, Some(d)) => PathBuf::from(d),
+                (false, None) => crate::installer::route(
                     params.installation.as_ref().unwrap(),
-                    crate::installer::entry_kind(&src),
+                    entry_kind,
                     primary,
                     params.effect_subdir.as_deref(),
                 ),
             };
-            let name = if crate::installer::entry_kind(&src) == PackageKind::Zxp {
+            let name = if entry_kind == PackageKind::Zxp {
                 src.file_stem()
             } else {
                 src.file_name()
@@ -344,25 +388,26 @@ pub fn apply(
             }
             copies.push((src, dest));
         }
+        let paths: Vec<_> = copies.iter().map(|(_, dest)| dest.clone()).collect();
         let target_dir = target.to_string_lossy().into_owned();
-        let update = pkg
-            .installs
-            .iter()
-            .any(|r| key(Path::new(&r.target_dir)) == key(&target));
         let record = InstallRecord {
             id: uuid::Uuid::new_v4().to_string(),
-            label: params
-                .label
-                .clone()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| {
-                    custom
-                        .map(|d| format!("カスタム: {d}"))
-                        .unwrap_or_else(|| params.installation.as_ref().unwrap().name.clone())
-                }),
+            label: if shared {
+                "MediaCore".into()
+            } else {
+                params
+                    .label
+                    .clone()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or_else(|| {
+                        custom
+                            .map(|d| format!("カスタム: {d}"))
+                            .unwrap_or_else(|| params.installation.as_ref().unwrap().name.clone())
+                    })
+            },
             kind: primary,
             target_dir,
-            ae: if custom.is_some() {
+            ae: if shared || custom.is_some() {
                 None
             } else {
                 params.installation.clone()
@@ -373,6 +418,10 @@ pub fn apply(
                 .collect(),
             installed_at: chrono::Utc::now().to_rfc3339(),
         };
+        let update = pkg
+            .installs
+            .iter()
+            .any(|r| replaces_record(&record, r, mediacore));
         if let Some(existing) = plans.iter().find(|p: &&Plan| {
             p.pkg.id == pkg.id && key(Path::new(&p.record.target_dir)) == key(&target)
         }) {
@@ -396,7 +445,7 @@ pub fn apply(
             .pkg
             .installs
             .iter()
-            .filter(|r| key(Path::new(&r.target_dir)) == key(Path::new(&plan.record.target_dir)))
+            .filter(|r| replaces_record(&plan.record, r, mediacore))
             .flat_map(|r| &r.paths)
         {
             let old = PathBuf::from(old);
@@ -407,7 +456,7 @@ pub fn apply(
             {
                 continue;
             }
-            if held_elsewhere(&library, &plans, &plan.pkg.id, &old) {
+            if held_elsewhere(&library, &plans, &plan.pkg.id, &old, mediacore) {
                 continue;
             }
             if !paths.contains(&old) {
@@ -440,12 +489,12 @@ pub fn apply(
             .pkg
             .installs
             .iter()
-            .filter(|r| key(Path::new(&r.target_dir)) == key(Path::new(&plan.record.target_dir)))
+            .filter(|r| replaces_record(&plan.record, r, mediacore))
             .flat_map(|r| &r.paths)
         {
             let path = PathBuf::from(old);
             if copies.iter().any(|(_, d)| overlaps(d, &path))
-                || held_elsewhere(&library, &plans, &plan.pkg.id, &path)
+                || held_elsewhere(&library, &plans, &plan.pkg.id, &path, mediacore)
             {
                 continue;
             }
@@ -541,9 +590,8 @@ pub fn apply(
                 .iter_mut()
                 .find(|p| p.id == plan.pkg.id)
                 .unwrap();
-            pkg.installs.retain(|r| {
-                key(Path::new(&r.target_dir)) != key(Path::new(&plan.record.target_dir))
-            });
+            pkg.installs
+                .retain(|r| !replaces_record(&plan.record, r, mediacore));
             pkg.installs.push(plan.record.clone());
         }
         // Fold approved transfers into the same atomic index commit.
@@ -1023,6 +1071,28 @@ mod tests {
         assert_eq!(result.len(), 1);
         assert_eq!(result[0].installs.len(), 1);
     }
+    #[cfg(unix)]
+    #[test]
+    fn unrelated_link_does_not_block_install_but_destination_link_does() {
+        let f = Fixture::new();
+        let p = f.package("a");
+        fs::create_dir(&f.dest).unwrap();
+        let unrelated = f.dest.join("unrelated-extension");
+        let missing = f.root.join("missing");
+        std::os::unix::fs::symlink(&missing, &unrelated).unwrap();
+        f.install(&p, false).unwrap();
+        assert_eq!(fs::read_link(&unrelated).unwrap(), missing);
+
+        let dest = f.dest.join("test.jsx");
+        fs::remove_file(&dest).unwrap();
+        let outside = f.root.join("outside");
+        fs::write(&outside, b"untouched").unwrap();
+        std::os::unix::fs::symlink(&outside, &dest).unwrap();
+        assert!(f.install(&p, true).is_err());
+        assert_eq!(fs::read_link(&dest).unwrap(), outside);
+        assert_eq!(fs::read(outside).unwrap(), b"untouched");
+    }
+
     #[cfg(unix)]
     #[test]
     fn symlink_subtree_is_rejected() {

@@ -2,8 +2,12 @@ import type { Package } from "../types";
 import { useT } from "../lib/i18n";
 import { PackageCard } from "./PackageCard";
 import { PackageRow } from "./PackageRow";
+import { BundleCard } from "./BundleCard";
+import type { PackageGroup } from "../lib/packageGroups";
 
 interface Props {
+  groups: PackageGroup[];
+  onOpenGroup: (id: string) => void;
   packages: Package[];
   selectedId: string | null;
   totalCount: number;
@@ -16,6 +20,8 @@ interface Props {
 }
 
 export function PackageGrid({
+  groups,
+  onOpenGroup,
   packages,
   selectedId,
   totalCount,
@@ -40,7 +46,7 @@ export function PackageGrid({
     );
   }
 
-  if (packages.length === 0) {
+  if (!groups.length && !packages.length) {
     return (
       <div className="grid empty">
         <div className="empty-state">
@@ -50,29 +56,21 @@ export function PackageGrid({
     );
   }
 
-  if (viewMode === "list") {
-    return (
-      <div className="list-view">
-        {packages.map((p) => (
-          <PackageRow
-            key={p.id}
-            pkg={p}
-            selected={p.id === selectedId}
-            selectMode={selectMode}
-            checked={checkedIds.has(p.id)}
-            onSelect={onSelect}
-            onCheck={onCheck}
-            onContext={onContext}
-          />
-        ))}
-      </div>
-    );
-  }
-
+  const Item = viewMode === "list" ? PackageRow : PackageCard;
   return (
-    <div className="grid">
+    <div className={viewMode === "list" ? "list-view" : "grid"}>
+      {groups.map(({ bundle, members }) => (
+        <BundleCard
+          key={`group-${bundle.id}`}
+          bundle={bundle}
+          memberCount={members.length}
+          groupView={viewMode}
+          selected={false}
+          onSelect={onOpenGroup}
+        />
+      ))}
       {packages.map((p) => (
-        <PackageCard
+        <Item
           key={p.id}
           pkg={p}
           selected={p.id === selectedId}

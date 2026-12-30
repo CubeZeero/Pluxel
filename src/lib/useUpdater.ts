@@ -7,7 +7,7 @@ const LAST_KEY = "pluxel.updateLastCheck";
 const CACHE_MS = 6 * 60 * 60 * 1000; // Re-check on startup at most every 6 hours.
 
 /** Whether the automatic startup update check is enabled (default: on). */
-export function updateCheckEnabled(): boolean {
+function updateCheckEnabled(): boolean {
   return localStorage.getItem(ENABLED_KEY) !== "0";
 }
 

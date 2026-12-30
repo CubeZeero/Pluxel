@@ -11,6 +11,8 @@ pub enum PackageKind {
     ScriptUiPanel,
     /// `.plugin` / `.aex` compiled effect → Plug-ins folder.
     Plugin,
+    /// Native general plug-in installed into Adobe’s shared MediaCore folder.
+    Aegp,
     /// `.zxp` extension (a signed zip) → CEP extensions folder.
     Zxp,
     /// A native installer (`.pkg` / `.exe` / `.msi`) that is run, not copied.
@@ -20,6 +22,10 @@ pub enum PackageKind {
 }
 
 impl PackageKind {
+    pub fn is_native(self) -> bool {
+        matches!(self, Self::Plugin | Self::Aegp)
+    }
+
     /// Best-effort classification from a file extension.
     pub fn from_extension(ext: &str) -> Self {
         match ext.to_ascii_lowercase().as_str() {
@@ -102,14 +108,13 @@ pub struct Package {
 impl PackageKind {
     /// Whether packages of this kind may be grouped into a bundle / batch
     /// installed: everything that is copy-installed into AE (scripts, ScriptUI
-    /// panels, effect plugins, `.zxp`). Native installers are run individually.
+    /// panels, effect plugins, AEGPs, `.zxp`). Native installers are run individually.
     pub fn bundleable(self) -> bool {
         !matches!(self, PackageKind::Installer | PackageKind::Unknown)
     }
 }
 
-/// A named group of packages (a "series") — effect plugins / scripts that are
-/// installed and distributed together.
+/// A named group of packages installed and distributed together.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Bundle {
     pub id: String,

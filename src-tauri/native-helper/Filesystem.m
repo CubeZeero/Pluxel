@@ -134,8 +134,15 @@ static NSDictionary *Snapshot(int parent, NSString *name, uid_t uid, dev_t devic
     Check(s.st_ino == end.st_ino && s.st_size == end.st_size && s.st_mtimespec.tv_sec == end.st_mtimespec.tv_sec && s.st_mtimespec.tv_nsec == end.st_mtimespec.tv_nsec && end.st_uid == uid && end.st_nlink == 1, @"Source changed during preflight");
     return @{ @"data":data, @"mode":@(s.st_mode & 0777) };
 }
-static NSArray *Destination(id path, NSString *applications) {
-    Parts(path);
+static NSArray *Destination(id path, NSString *applications, NSString *library) {
+    NSArray *absolute = Parts(path);
+    NSString *mediaCore = [library stringByAppendingPathComponent:@"Application Support/Adobe/Common/Plug-ins/7.0/MediaCore"];
+    if ([path hasPrefix:[mediaCore stringByAppendingString:@"/"]]) {
+        NSString *leaf = absolute.lastObject;
+        Check([[path stringByDeletingLastPathComponent] isEqual:mediaCore], @"MediaCore destination must be a direct child");
+        Check(![leaf hasPrefix:@"."] && [leaf rangeOfString:@":"].location == NSNotFound, @"Invalid MediaCore entry name");
+        return [@[@"Library"] arrayByAddingObjectsFromArray:[[path substringFromIndex:library.length + 1] componentsSeparatedByString:@"/"]];
+    }
     NSString *prefix = [applications stringByAppendingString:@"/Adobe After Effects "];
     Check([path hasPrefix:prefix], @"Destination is outside standard After Effects folders");
     NSString *rest = [path substringFromIndex:applications.length+1];
@@ -162,17 +169,20 @@ static void VerifyAdobe(int fd) {
     }
     Fail(@"Destination requires an installed Adobe After Effects app with a trusted Info.plist");
 }
-static PXFD *Parent(PXFD *base, NSArray *a, BOOL create) {
-    PXFD *d = base; Trusted(d.fd);
-    for (NSUInteger i=0; i+1<a.count; i++) {
+static PXFD *Parent(PXFD *base, NSArray *a, BOOL create, NSString *library) {
+    BOOL shared = [a.firstObject isEqual:@"Library"];
+    PXFD *d = shared ? AbsoluteDir(library) : base;
+    Trusted(d.fd);
+    Check(Stat(d.fd).st_dev == Stat(base.fd).st_dev, @"Destination mount crossing rejected");
+    for (NSUInteger i = shared ? 1 : 0; i+1<a.count; i++) {
         struct stat s;
         if (fstatat(d.fd,[a[i] fileSystemRepresentation],&s,AT_SYMLINK_NOFOLLOW) != 0) {
             Check(errno == ENOENT, @"Cannot inspect destination ancestor");
-            Check(i != 0,@"After Effects installation does not exist");
+            Check(shared || i != 0,@"After Effects installation does not exist");
             if (!create) return nil;
             Check(mkdirat(d.fd,[a[i] fileSystemRepresentation],0755) == 0, @"Cannot create destination directory");
         }
-        d = Dir(d.fd,a[i]); Trusted(d.fd); if(i==0) VerifyAdobe(d.fd); Check(Stat(d.fd).st_dev == Stat(base.fd).st_dev, @"Destination mount crossing rejected");
+        d = Dir(d.fd,a[i]); Trusted(d.fd); if(!shared && i==0) VerifyAdobe(d.fd); Check(Stat(d.fd).st_dev == Stat(base.fd).st_dev, @"Destination mount crossing rejected");
     }
     return d;
 }
@@ -294,7 +304,7 @@ static NSInteger PXFailureCountdown = -1;
 void PXTestFailAfterPublish(NSInteger count) { PXFailureCountdown = count; }
 #endif
 static BOOL Overlap(NSString *a, NSString *b) { a=Key(a); b=Key(b); return [a isEqual:b] || [a hasPrefix:[b stringByAppendingString:@"/"]] || [b hasPrefix:[a stringByAppendingString:@"/"]]; }
-static NSDictionary *Apply(NSDictionary *payload, uid_t uid, NSString *home, NSString *applications) {
+static NSDictionary *Apply(NSDictionary *payload, uid_t uid, NSString *home, NSString *applications, NSString *library) {
     @try {
         Check(uid >= 501,@"System uid rejected");
         Check([payload isKindOfClass:NSDictionary.class] && payload.count == 2,@"Invalid payload");
@@ -304,11 +314,11 @@ static NSDictionary *Apply(NSDictionary *payload, uid_t uid, NSString *home, NSS
         for (NSString *name in Names(base.fd)) Check(![name hasPrefix:@".pluxel-helper-"], [NSString stringWithFormat:@"Unresolved helper transaction: %@/%@. Preserve its manifest and backups; manual recovery required before retry.",applications,name]);
         NSMutableArray *ops=[NSMutableArray new], *paths=[NSMutableArray new];
         NSUInteger nodes=0,bytes=0;
-        for (id r in removes) { NSArray *a=Destination(r,applications); for (NSString *p in paths) Check(!Overlap(p,r),@"Overlapping removals"); [paths addObject:r]; [ops addObject:@{@"path":r,@"parts":a}]; }
+        for (id r in removes) { NSArray *a=Destination(r,applications,library); for (NSString *p in paths) Check(!Overlap(p,r),@"Overlapping removals"); [paths addObject:r]; [ops addObject:@{@"path":r,@"parts":a}]; }
         NSMutableArray *copyPaths=[NSMutableArray new];
         for (id pair in pairs) {
             Check([pair isKindOfClass:NSDictionary.class] && [pair count]==2,@"Invalid pair");
-            NSString *src=pair[@"source"], *dst=pair[@"destination"]; Parts(src); NSArray *a=Destination(dst,applications);
+            NSString *src=pair[@"source"], *dst=pair[@"destination"]; Parts(src); NSArray *a=Destination(dst,applications,library);
             for (NSString *p in copyPaths) Check(!Overlap(p,dst),@"Overlapping copies");
             for (NSString *p in paths) Check([Key(p) isEqual:Key(dst)] || !Overlap(p,dst),@"Overlapping copy/removal");
             [copyPaths addObject:dst];
@@ -327,7 +337,7 @@ static NSDictionary *Apply(NSDictionary *payload, uid_t uid, NSString *home, NSS
         }
         // Inspect every existing output tree before the first mutation.
         for (NSDictionary *op in ops) {
-            PXFD *p=Parent(base,op[@"parts"],NO); if (!p) continue;
+            PXFD *p=Parent(base,op[@"parts"],NO,library); if (!p) continue;
             NSString *leaf=[op[@"parts"] lastObject]; struct stat s;
             if (fstatat(p.fd,leaf.fileSystemRepresentation,&s,AT_SYMLINK_NOFOLLOW)==0) Snapshot(p.fd,leaf,uid,Stat(p.fd).st_dev,0,&nodes,&bytes,NO);
             else Check(errno==ENOENT,@"Cannot inspect destination");
@@ -361,7 +371,7 @@ static NSDictionary *Apply(NSDictionary *payload, uid_t uid, NSString *home, NSS
             for (NSDictionary *op in ops) {
                 NSString *slot=[NSString stringWithFormat:@"new-%lu",(unsigned long)index];
                 NSString *backup=[NSString stringWithFormat:@"old-%lu",(unsigned long)index++];
-                PXFD *p=Parent(base,op[@"parts"],op[@"tree"]!=nil); if (!p) continue;
+                PXFD *p=Parent(base,op[@"parts"],op[@"tree"]!=nil,library); if (!p) continue;
                 NSString *leaf=[op[@"parts"] lastObject];
                 NSMutableDictionary *entry=[@{@"parent":p,@"leaf":leaf,@"backup":backup,@"saved":@NO,@"published":@NO} mutableCopy];
                 [journal addObject:entry];
@@ -424,9 +434,9 @@ NSDictionary *PXApply(NSDictionary *payload, uid_t uid) {
         Check([home hasPrefix:@"/Users/"],@"Peer home must be canonical under /Users");
         char resolved[PATH_MAX]; Check(realpath(pw.pw_dir,resolved) && !strcmp(resolved,pw.pw_dir),@"Peer home is not canonical");
         PXFD *h=AbsoluteDir(home); Check(Stat(h.fd).st_uid==uid,@"Peer home ownership mismatch");
-        return Apply(payload,uid,home,@"/Applications");
+        return Apply(payload,uid,home,@"/Applications",@"/Library");
     } @catch(NSException *e) { return @{@"ok":@NO,@"error":e.reason ?: @"Peer validation failed"}; }
 }
 #ifdef PX_TESTING
-NSDictionary *PXTestApply(NSDictionary *payload, uid_t uid, NSString *home, NSString *applications) { return Apply(payload,uid,home,applications); }
+NSDictionary *PXTestApply(NSDictionary *payload, uid_t uid, NSString *home, NSString *applications) { return Apply(payload,uid,home,applications,[[applications stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"Library"]); }
 #endif

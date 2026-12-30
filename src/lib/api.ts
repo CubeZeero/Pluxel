@@ -42,8 +42,6 @@ export const api = {
 
   getDataDir: () => invoke<string>("get_data_dir"),
 
-  importPaths: (paths: string[]) => invoke<Package[]>("import_paths", { paths }),
-
   addFiles: (id: string, paths: string[]) =>
     invoke<Package>("add_files", { id, paths }),
 
@@ -79,7 +77,6 @@ export const api = {
   helperStatus: () => invoke<HelperStatus>("helper_status"),
   helperRegister: () => invoke<HelperStatus>("helper_register"),
   helperUnregister: () => invoke<HelperStatus>("helper_unregister"),
-  helperAuthenticate: () => invoke<void>("helper_authenticate"),
 
   adminStatus: () => invoke<{ supported: boolean; unlocked: boolean }>("admin_status"),
   adminUnlock: (password: string) => invoke<void>("admin_unlock", { password }),
@@ -104,9 +101,6 @@ export const api = {
 
   exportPackage: (id: string, dest: string) =>
     invoke<void>("export_package", { id, dest }),
-
-  importArchive: (zipPath: string) =>
-    invoke<Package[]>("import_archive", { zipPath }),
 
   createBundle: (name: string, packageIds: string[]) =>
     invoke<Bundle>("create_bundle", { name, packageIds }),

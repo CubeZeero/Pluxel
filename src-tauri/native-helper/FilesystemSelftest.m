@@ -192,6 +192,16 @@ int main(void) { @autoreleasepool {
     NSString *emptyCompanion = [scripts stringByAppendingPathComponent:@"ScriptUI Panels/BeatPad_lib"];
     Assert([fm createDirectoryAtPath:emptyCompanion withIntermediateDirectories:YES attributes:@{NSFilePosixPermissions:@0755} error:nil], @"Create synthetic empty peer-owned BeatPad_lib");
     Assert(ok(run(@[],@[emptyCompanion])) && ![fm fileExistsAtPath:emptyCompanion], @"Remove empty peer-owned companion without changing ancestors");
+    NSString *library=[root stringByAppendingPathComponent:@"Library"];
+    Assert([fm createDirectoryAtPath:library withIntermediateDirectories:NO attributes:@{NSFilePosixPermissions:@0755} error:nil], @"Create shared Library fixture");
+    NSString *mediaCore=[library stringByAppendingPathComponent:@"Application Support/Adobe/Common/Plug-ins/7.0/MediaCore"];
+    NSString *shared=[mediaCore stringByAppendingPathComponent:@"test.plugin"];
+    Assert(ok(run(@[pair(src,dst)],@[])), @"Create legacy AE version placement");
+    Assert(ok(run(@[pair(src,shared)],@[dst])), @"Move to MediaCore in one transaction");
+    Assert([fm fileExistsAtPath:shared] && ![fm fileExistsAtPath:dst], @"Only shared copy remains");
+    Assert(!ok(run(@[],@[mediaCore])), @"Shared root cannot be removed");
+    Assert(!ok(run(@[pair(src,[shared stringByAppendingPathComponent:@"inner"])],@[])), @"Cannot directly address nested MediaCore entries");
+    Assert(ok(run(@[],@[shared])) && ![fm fileExistsAtPath:shared], @"Uninstall shared entry");
     CleanupTests(root);
     [fm removeItemAtPath:root error:nil];
     NSLog(@"PASS: %d filesystem policy checks",checks);

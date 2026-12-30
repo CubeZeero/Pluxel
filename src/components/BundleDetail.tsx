@@ -2,6 +2,7 @@ import { useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api, type InstallParams } from "../lib/api";
 import { useBanner } from "../lib/useBanner";
+import { BannerButtons, type BannerActions } from "./BannerActions";
 import { DetailEmpty } from "./DetailEmpty";
 import { toUrl } from "../lib/text";
 import { useT } from "../lib/i18n";
@@ -19,9 +20,7 @@ interface Props {
   onInstall: (bundle: Bundle, params: InstallParams) => void;
   onExport: (bundle: Bundle) => void;
   onDelete: (bundle: Bundle) => void;
-  onSetBanner: (id: string) => void;
-  onSetBannerClipboard: (id: string) => void;
-  onClearBanner: (id: string) => void;
+  bannerActions: BannerActions;
 }
 
 export function BundleDetail(props: Props) {
@@ -42,9 +41,7 @@ function BundleBody({
   onInstall,
   onExport,
   onDelete,
-  onSetBanner,
-  onSetBannerClipboard,
-  onClearBanner,
+  bannerActions,
 }: Props & { bundle: Bundle }) {
   const t = useT();
   const banner = useBanner(bundle.id, bundle.banner, bundle.updated_at, api.readBundleBanner);
@@ -110,27 +107,7 @@ function BundleBody({
           {t("tab.bundles")}
         </span>
         {editing && (
-          <div className="banner-actions">
-            <button className="banner-edit" onClick={() => onSetBanner(bundle.id)}>
-              <i className="bi bi-image" /> {t("detail.changeBanner")}
-            </button>
-            <button
-              className="banner-edit banner-info-btn"
-              title={t("detail.bannerFromClipboard")}
-              onClick={() => onSetBannerClipboard(bundle.id)}
-            >
-              <i className="bi bi-clipboard" />
-            </button>
-            {bundle.banner && (
-              <button
-                className="banner-edit banner-info-btn"
-                title={t("detail.removeBanner")}
-                onClick={() => onClearBanner(bundle.id)}
-              >
-                <i className="bi bi-trash" />
-              </button>
-            )}
-          </div>
+          <BannerButtons item={bundle} actions={bannerActions} />
         )}
       </div>
 

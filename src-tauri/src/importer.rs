@@ -69,7 +69,7 @@ fn classify_files(files: &[PackageFile]) -> PackageKind {
     let priority = |k: PackageKind| match k {
         PackageKind::Installer => 5,
         PackageKind::Zxp => 4,
-        PackageKind::Plugin => 3,
+        PackageKind::Plugin | PackageKind::Aegp => 3,
         PackageKind::ScriptUiPanel => 2,
         PackageKind::Script => 1,
         PackageKind::Unknown => 0,

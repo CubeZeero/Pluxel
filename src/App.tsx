@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { listen } from "@tauri-apps/api/event";
 import { useLibrary } from "./lib/useLibrary";
 import { useT } from "./lib/i18n";
-import type { AeInstallation, Package, PackageKind } from "./types";
+import type { AeInstallation, Package } from "./types";
+import { groupPackages, matchesPackage, type PackageFilter } from "./lib/packageGroups";
 import { Toolbar } from "./components/Toolbar";
 import { PackageGrid } from "./components/PackageGrid";
 import { DetailPanel } from "./components/DetailPanel";
@@ -31,14 +32,12 @@ export default function App() {
 
   // View-only UI state.
   const [query, setQuery] = useState("");
-  const [activeKinds, setActiveKinds] = useState<Set<PackageKind>>(new Set());
+  const [filter, setFilter] = useState<PackageFilter>(new Set());
+  const [opened, setOpened] = useState<{ id: string; query: string } | null>(null);
   const [viewMode, setViewMode] = useState<"grid" | "list">(
     () => (localStorage.getItem("pluxel.view") as "grid" | "list") || "grid",
   );
   const [mode, setMode] = useState<"packages" | "bundles">("packages");
-  const [showBundled, setShowBundled] = useState(
-    () => localStorage.getItem("pluxel.showBundled") === "1",
-  );
   const [selectMode, setSelectMode] = useState(false);
   const [bundleSel, setBundleSel] = useState<Set<string>>(new Set());
   const [installTargetOpen, setInstallTargetOpen] = useState(false);
@@ -48,15 +47,6 @@ export default function App() {
   const [menu, setMenu] = useState<{ x: number; y: number; pkg: Package } | null>(null);
 
   useEffect(() => localStorage.setItem("pluxel.view", viewMode), [viewMode]);
-  useEffect(() => localStorage.setItem("pluxel.showBundled", showBundled ? "1" : "0"), [showBundled]);
-
-  const toggleKind = useCallback((k: PackageKind) => {
-    setActiveKinds((prev) => {
-      const next = new Set(prev);
-      next.has(k) ? next.delete(k) : next.add(k);
-      return next;
-    });
-  }, []);
 
   // Suppress the WebView's native right-click menu (Reload, etc.), except in
   // text fields where copy/paste is useful.
@@ -109,38 +99,36 @@ export default function App() {
     };
   }, [importPackageZip, importFiles]);
 
-  // Packages that belong to a bundle — hidden from the flat list by default so
-  // large series don't clutter it (they're managed via their bundle).
-  const bundledIds = useMemo(
-    () => new Set(lib.bundles.flatMap((b) => b.package_ids)),
-    [lib.bundles],
+  const { standalone, groups, counts } = useMemo(
+    () => groupPackages(lib.packages, lib.bundles),
+    [lib.packages, lib.bundles],
   );
-  // Base list for counts/filtering respects the "show bundled" toggle.
-  const visible = useMemo(
-    () => (showBundled ? lib.packages : lib.packages.filter((p) => !bundledIds.has(p.id))),
-    [lib.packages, bundledIds, showBundled],
-  );
+  const current = groups.find((g) => g.bundle.id === opened?.id);
+  const activeQuery = current && opened ? opened.query : query;
+  // A deletion or edit can remove the last member while the group is open.
+  useEffect(() => {
+    if (opened && !current) setOpened(null);
+    if (filter === "bundled") {
+      if (!groups.length) setFilter(new Set());
+    } else if ([...filter].some((k) => !counts[k])) {
+      setFilter(new Set([...filter].filter((k) => counts[k])));
+    }
+  }, [opened, current, filter, groups, counts]);
 
-  const kindCounts = useMemo(() => {
-    const counts: Partial<Record<PackageKind, number>> = {};
-    for (const p of visible) counts[p.kind] = (counts[p.kind] ?? 0) + 1;
-    return counts;
-  }, [visible]);
-
+  const search = activeQuery.trim().toLowerCase();
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return visible.filter((p) => {
-      if (activeKinds.size && !activeKinds.has(p.kind)) return false;
-      if (!q) return true;
-      const m = p.manifest;
-      return (
-        m.name.toLowerCase().includes(q) ||
-        m.author.toLowerCase().includes(q) ||
-        m.description.toLowerCase().includes(q) ||
-        m.tags.some((t) => t.toLowerCase().includes(q))
-      );
-    });
-  }, [visible, query, activeKinds]);
+    if (current) return current.members.filter((p) => matchesPackage(p, search));
+    if (filter === "bundled") return [];
+    return standalone.filter((p) => (!filter.size || filter.has(p.kind)) && matchesPackage(p, search));
+  }, [current, standalone, filter, search]);
+  const visibleGroups = useMemo(() => {
+    if (current || (filter !== "bundled" && filter.size)) return [];
+    return groups.filter(({ bundle, members }) =>
+      !search || [bundle.name, bundle.author, bundle.description, bundle.homepage].some(
+        (field) => field.toLowerCase().includes(search),
+      ) || members.some((p) => matchesPackage(p, search)),
+    );
+  }, [current, groups, filter, search]);
 
   // Install the checked packages into one AE target, then exit select mode.
   const runInstallSelected = async (ae: AeInstallation) => {
@@ -154,8 +142,11 @@ export default function App() {
   return (
     <div className="app">
       <Toolbar
-        query={query}
-        onQuery={setQuery}
+        query={activeQuery}
+        onQuery={(value) => {
+          if (current) setOpened({ id: current.bundle.id, query: value });
+          else setQuery(value);
+        }}
         busy={lib.busy}
         onImportPackage={lib.importPackageZip}
         onImportFiles={lib.importFiles}
@@ -166,6 +157,7 @@ export default function App() {
         mode={mode}
         onMode={(m) => {
           setMode(m);
+          setOpened(null);
           setSelectMode(false);
           setBundleSel(new Set());
         }}
@@ -179,17 +171,33 @@ export default function App() {
       {mode === "packages" ? (
         <div className="body">
           <div className="library-pane">
-            <FilterBar
-              counts={kindCounts}
-              active={activeKinds}
-              total={visible.length}
-              onToggle={toggleKind}
-              onClear={() => setActiveKinds(new Set())}
-              bundledCount={bundledIds.size}
-              showBundled={showBundled}
-              onToggleBundled={() => setShowBundled((s) => !s)}
-            />
+            {current ? (
+              <div className="filter-bar group-heading">
+                <button className="filter-chip" onClick={() => {
+                  setOpened(null);
+                  lib.select(null);
+                }}>
+                  <i className="bi bi-chevron-left" /> {t("bundle.back")}
+                </button>
+                <strong>{current.bundle.name || t("bundle.untitled")}</strong>
+                <span>{t("bundle.count", { count: current.members.length })}</span>
+              </div>
+            ) : (
+              <FilterBar
+                counts={counts}
+                active={filter}
+                total={standalone.length + groups.length}
+                bundledCount={groups.length}
+                onChange={setFilter}
+              />
+            )}
             <PackageGrid
+              key={current?.bundle.id ?? "root"}
+              groups={visibleGroups}
+              onOpenGroup={(id) => {
+                setOpened({ id, query: "" });
+                lib.select(null);
+              }}
               packages={filtered}
               selectedId={lib.selectedId}
               onSelect={lib.select}
@@ -224,6 +232,7 @@ export default function App() {
                 onAdd={(id) => lib.addToBundle(id, [...bundleSel])}
                 onBundled={() => {
                   setMode("bundles");
+                  setOpened(null);
                   setSelectMode(false);
                   setBundleSel(new Set());
                 }}
@@ -242,9 +251,7 @@ export default function App() {
             onInstallAll={lib.installAll}
             onUninstall={lib.uninstall}
             onSaveManifest={lib.saveManifest}
-            onSetBanner={lib.setBanner}
-            onSetBannerClipboard={lib.setBannerFromClipboard}
-            onClearBanner={lib.clearBanner}
+            bannerActions={lib.banners.package}
             onAddFiles={lib.addFiles}
             onAddFolder={lib.addFolder}
             onReplaceFiles={lib.replaceFiles}
@@ -275,9 +282,7 @@ export default function App() {
             onInstall={lib.installBundle}
             onExport={lib.exportBundle}
             onDelete={lib.removeBundle}
-            onSetBanner={lib.setBundleBanner}
-            onSetBannerClipboard={lib.setBundleBannerFromClipboard}
-            onClearBanner={lib.clearBundleBanner}
+            bannerActions={lib.banners.bundle}
           />
         </div>
       )}

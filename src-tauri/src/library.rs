@@ -21,140 +21,6 @@ pub fn is_safe_segment(s: &str) -> bool {
     matches!(comps.next(), Some(Component::Normal(_))) && comps.next().is_none()
 }
 
-#[cfg(test)]
-mod security_crud {
-    use super::*;
-    use crate::models::PackageKind;
-
-    struct Fixture(PathBuf);
-    impl Fixture {
-        fn new() -> Self {
-            let root =
-                std::env::temp_dir().join(format!("library-security-{}", uuid::Uuid::new_v4()));
-            fs::create_dir(&root).unwrap();
-            Self(root)
-        }
-        fn store(&self) -> LibraryStore {
-            LibraryStore::new(self.0.join("vault")).unwrap()
-        }
-    }
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-    fn bundle(id: &str) -> Bundle {
-        Bundle {
-            id: id.into(),
-            name: "Bundle".into(),
-            description: String::new(),
-            author: String::new(),
-            homepage: String::new(),
-            banner: None,
-            package_ids: vec![],
-            created_at: "created".into(),
-            updated_at: "updated".into(),
-        }
-    }
-    fn package(id: &str) -> Package {
-        Package {
-            id: id.into(),
-            kind: PackageKind::Script,
-            manifest: Manifest::default(),
-            banner: None,
-            files: vec![],
-            installs: vec![],
-            added_at: String::new(),
-            updated_at: String::new(),
-        }
-    }
-
-    #[test]
-    fn unsafe_ids_cannot_read_write_or_remove_even_if_present_in_index() {
-        let f = Fixture::new();
-        let store = f.store();
-        let outside = f.0.join("outside");
-        fs::create_dir(&outside).unwrap();
-        fs::write(outside.join("sentinel"), b"keep").unwrap();
-        let absolute = outside.to_string_lossy().into_owned();
-        for id in [
-            "",
-            ".",
-            "..",
-            "../outside",
-            "a/b",
-            "a\\b",
-            "C:\\outside",
-            "C:outside",
-            "\\\\server\\share",
-            "bad\n",
-            absolute.as_str(),
-        ] {
-            // A legacy or damaged index must not bypass the CRUD boundary.
-            store
-                .save(&Library {
-                    packages: vec![package(id)],
-                    bundles: vec![bundle(id)],
-                })
-                .unwrap();
-            let before = fs::read(store.index_path()).unwrap();
-            assert!(store.get(id).is_err(), "package get: {id:?}");
-            assert!(store.upsert(package(id)).is_err(), "package upsert: {id:?}");
-            assert!(store.remove(id).is_err(), "package remove: {id:?}");
-            assert!(
-                store.write_manifest(id, &Manifest::default()).is_err(),
-                "manifest: {id:?}"
-            );
-            assert!(store.get_bundle(id).is_err(), "bundle get: {id:?}");
-            assert!(
-                store.upsert_bundle(bundle(id)).is_err(),
-                "bundle upsert: {id:?}"
-            );
-            assert!(store.remove_bundle(id).is_err(), "bundle remove: {id:?}");
-            assert_eq!(fs::read(store.index_path()).unwrap(), before);
-            assert_eq!(fs::read(outside.join("sentinel")).unwrap(), b"keep");
-        }
-    }
-
-    #[test]
-    fn removing_unknown_ids_preserves_unindexed_directories_and_index() {
-        let f = Fixture::new();
-        let store = f.store();
-        store.upsert_bundle(bundle("bid")).unwrap();
-        let before = fs::read(store.index_path()).unwrap();
-        for dir in [store.bundle_dir("unknown"), store.package_dir("unknown")] {
-            fs::create_dir_all(&dir).unwrap();
-            fs::write(dir.join("sentinel"), b"keep").unwrap();
-        }
-        assert!(store.remove_bundle("unknown").is_err());
-        assert!(store.remove("unknown").is_err());
-        assert_eq!(fs::read(store.index_path()).unwrap(), before);
-        assert!(store.bundle_dir("unknown").join("sentinel").exists());
-        assert!(store.package_dir("unknown").join("sentinel").exists());
-    }
-
-    #[test]
-    fn simple_non_uuid_ids_support_crud_and_package_membership_cleanup() {
-        let f = Fixture::new();
-        let store = f.store();
-        store.upsert(package("pid")).unwrap();
-        let mut b = bundle("bid");
-        b.package_ids.push("pid".into());
-        store.upsert_bundle(b).unwrap();
-        assert_eq!(store.get("pid").unwrap().id, "pid");
-        assert_eq!(store.get_bundle("bid").unwrap().package_ids, vec!["pid"]);
-        fs::create_dir_all(store.package_dir("pid")).unwrap();
-        store.write_manifest("pid", &Manifest::default()).unwrap();
-        store.remove("pid").unwrap();
-        assert!(!store.package_dir("pid").exists());
-        assert!(store.get_bundle("bid").unwrap().package_ids.is_empty());
-        fs::create_dir_all(store.bundle_dir("bid")).unwrap();
-        store.remove_bundle("bid").unwrap();
-        assert!(!store.bundle_dir("bid").exists());
-        assert!(store.load().unwrap().bundles.is_empty());
-    }
-}
-
 fn validate_id(id: &str) -> AppResult<()> {
     if !is_safe_segment(id) {
         return Err(AppError::msg("Unsafe library id"));
@@ -322,5 +188,139 @@ impl LibraryStore {
             fs::remove_dir_all(dir)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod security_crud {
+    use super::*;
+    use crate::models::PackageKind;
+
+    struct Fixture(PathBuf);
+    impl Fixture {
+        fn new() -> Self {
+            let root =
+                std::env::temp_dir().join(format!("library-security-{}", uuid::Uuid::new_v4()));
+            fs::create_dir(&root).unwrap();
+            Self(root)
+        }
+        fn store(&self) -> LibraryStore {
+            LibraryStore::new(self.0.join("vault")).unwrap()
+        }
+    }
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+    fn bundle(id: &str) -> Bundle {
+        Bundle {
+            id: id.into(),
+            name: "Bundle".into(),
+            description: String::new(),
+            author: String::new(),
+            homepage: String::new(),
+            banner: None,
+            package_ids: vec![],
+            created_at: "created".into(),
+            updated_at: "updated".into(),
+        }
+    }
+    fn package(id: &str) -> Package {
+        Package {
+            id: id.into(),
+            kind: PackageKind::Script,
+            manifest: Manifest::default(),
+            banner: None,
+            files: vec![],
+            installs: vec![],
+            added_at: String::new(),
+            updated_at: String::new(),
+        }
+    }
+
+    #[test]
+    fn unsafe_ids_cannot_read_write_or_remove_even_if_present_in_index() {
+        let f = Fixture::new();
+        let store = f.store();
+        let outside = f.0.join("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("sentinel"), b"keep").unwrap();
+        let absolute = outside.to_string_lossy().into_owned();
+        for id in [
+            "",
+            ".",
+            "..",
+            "../outside",
+            "a/b",
+            "a\\b",
+            "C:\\outside",
+            "C:outside",
+            "\\\\server\\share",
+            "bad\n",
+            absolute.as_str(),
+        ] {
+            // A legacy or damaged index must not bypass the CRUD boundary.
+            store
+                .save(&Library {
+                    packages: vec![package(id)],
+                    bundles: vec![bundle(id)],
+                })
+                .unwrap();
+            let before = fs::read(store.index_path()).unwrap();
+            assert!(store.get(id).is_err(), "package get: {id:?}");
+            assert!(store.upsert(package(id)).is_err(), "package upsert: {id:?}");
+            assert!(store.remove(id).is_err(), "package remove: {id:?}");
+            assert!(
+                store.write_manifest(id, &Manifest::default()).is_err(),
+                "manifest: {id:?}"
+            );
+            assert!(store.get_bundle(id).is_err(), "bundle get: {id:?}");
+            assert!(
+                store.upsert_bundle(bundle(id)).is_err(),
+                "bundle upsert: {id:?}"
+            );
+            assert!(store.remove_bundle(id).is_err(), "bundle remove: {id:?}");
+            assert_eq!(fs::read(store.index_path()).unwrap(), before);
+            assert_eq!(fs::read(outside.join("sentinel")).unwrap(), b"keep");
+        }
+    }
+
+    #[test]
+    fn removing_unknown_ids_preserves_unindexed_directories_and_index() {
+        let f = Fixture::new();
+        let store = f.store();
+        store.upsert_bundle(bundle("bid")).unwrap();
+        let before = fs::read(store.index_path()).unwrap();
+        for dir in [store.bundle_dir("unknown"), store.package_dir("unknown")] {
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("sentinel"), b"keep").unwrap();
+        }
+        assert!(store.remove_bundle("unknown").is_err());
+        assert!(store.remove("unknown").is_err());
+        assert_eq!(fs::read(store.index_path()).unwrap(), before);
+        assert!(store.bundle_dir("unknown").join("sentinel").exists());
+        assert!(store.package_dir("unknown").join("sentinel").exists());
+    }
+
+    #[test]
+    fn simple_non_uuid_ids_support_crud_and_package_membership_cleanup() {
+        let f = Fixture::new();
+        let store = f.store();
+        store.upsert(package("pid")).unwrap();
+        let mut b = bundle("bid");
+        b.package_ids.push("pid".into());
+        store.upsert_bundle(b).unwrap();
+        assert_eq!(store.get("pid").unwrap().id, "pid");
+        assert_eq!(store.get_bundle("bid").unwrap().package_ids, vec!["pid"]);
+        fs::create_dir_all(store.package_dir("pid")).unwrap();
+        store.write_manifest("pid", &Manifest::default()).unwrap();
+        store.remove("pid").unwrap();
+        assert!(!store.package_dir("pid").exists());
+        assert!(store.get_bundle("bid").unwrap().package_ids.is_empty());
+        fs::create_dir_all(store.bundle_dir("bid")).unwrap();
+        store.remove_bundle("bid").unwrap();
+        assert!(!store.bundle_dir("bid").exists());
+        assert!(store.load().unwrap().bundles.is_empty());
     }
 }

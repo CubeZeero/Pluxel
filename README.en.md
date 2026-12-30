@@ -30,7 +30,9 @@ Pluxel is a desktop app that **keeps all your After Effects scripts, effect plug
 | Script | `.jsx` / `.js` / `.jsxbin` | Scripts |
 | ScriptUI panel | `.jsx` / `.jsxbin` | Scripts › ScriptUI Panels |
 | Effect plugin | `.plugin` / `.aex` | Plug-ins |
-| CEP extension | `.zxp` | CEP Extensions |
+| AEGP | `.plugin` / `.aex` | MediaCore |
+| CEP extension | `.zxp` | AEGP | `.plugin` / `.aex` | MediaCore |
+| CEP Extensions |
 | Installer | `.pkg` / `.exe` / `.msi` | Run (individually) |
 
 ## Download
@@ -39,13 +41,13 @@ Grab the installer for your platform from the [**Releases**](../../releases) pag
 
 | Platform | File |
 | --- | --- |
-| macOS (Apple Silicon) | `Pluxel_1.0.0_aarch64.dmg` |
-| Windows (x64) | `Pluxel_1.0.0_x64-setup.exe` (or `.msi`) |
+| macOS (Apple Silicon) | `Pluxel_x.y.z_aarch64.dmg` |
+| Windows (x64) | `Pluxel_x.y.z_x64-setup.exe` (or `.msi`) |
 
 ## Usage
 
-1. **Drag & drop** script or plugin files / folders onto the window (or use the top menu **File → Add**) to register them.
-2. Select an item from the list, then choose the **install target (After Effects version)** in the detail panel.
+1. **Drag & drop** script or plugin files / folders onto the window (or use **Add** in the toolbar) to register them.
+2. Select an item and check its install location. For an AEGP, set the installation type to **AEGP** to use the shared MediaCore folder.
 3. Press **Install** — each item is placed in the correct folder for its type.
 4. Later, you can **Update** (reinstall with the latest files) or **Uninstall**.
 
@@ -56,10 +58,12 @@ Grab the installer for your platform from the [**Releases**](../../releases) pag
 Built with Tauri v2 (Rust) + React / TypeScript.
 
 ```bash
-npm install
+npm ci
 npm run tauri dev      # run in development
-npm run tauri build    # build for distribution (.dmg / .app / .msi / .exe)
+npm run build          # type-check and build the frontend
 ```
+
+See [SIGNING.md](SIGNING.md) for macOS packaging. On Windows, run `npm run tauri build` with the updater signing key configured to generate the installers.
 
 ### Tests
 

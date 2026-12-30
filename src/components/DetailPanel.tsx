@@ -2,6 +2,7 @@ import { useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Modal } from "./Modal";
 import { FileList } from "./FileList";
+import { BannerButtons, type BannerActions } from "./BannerActions";
 import { DetailEmpty } from "./DetailEmpty";
 import { useBanner } from "../lib/useBanner";
 import { countLogicalFiles } from "../lib/files";
@@ -30,9 +31,7 @@ interface Props {
   onInstallAll: (pkg: Package) => void;
   onUninstall: (pkg: Package, recordId: string) => void;
   onSaveManifest: (id: string, manifest: Manifest) => void;
-  onSetBanner: (id: string) => void;
-  onSetBannerClipboard: (id: string) => void;
-  onClearBanner: (id: string) => void;
+  bannerActions: BannerActions;
   onAddFiles: (id: string) => void;
   onAddFolder: (id: string) => void;
   onReplaceFiles: (id: string) => void;
@@ -61,9 +60,7 @@ function DetailBody({
   onInstallAll,
   onUninstall,
   onSaveManifest,
-  onSetBanner,
-  onSetBannerClipboard,
-  onClearBanner,
+  bannerActions,
   onAddFiles,
   onAddFolder,
   onReplaceFiles,
@@ -76,6 +73,7 @@ function DetailBody({
   const t = useT();
   const m = pkg.manifest;
   // Custom install folders are configured in Settings.
+  const sharedAegp = pkg.kind === "aegp";
   const customDirs = customInstallDirs();
   const baseName = (dir: string) => dir.split(/[/\\]/).filter(Boolean).pop() ?? dir;
   // Folder an install record's files live in (parent of the first stored path).
@@ -109,7 +107,7 @@ function DetailBody({
     aeInstalls[0] ? `ae:${aeInstalls[0].root}` : customDirs[0] ? `custom:${customDirs[0]}` : "",
   );
   const choices = [...aeInstalls.map((ae) => `ae:${ae.root}`), ...customDirs.map((dir) => `custom:${dir}`)];
-  const activeTarget = aeSel === "all" && aeInstalls.length > 1 ? "all" : choices.includes(aeSel) ? aeSel : choices[0] ?? "";
+  const activeTarget = sharedAegp ? "mediacore" : aeSel === "all" && aeInstalls.length > 1 ? "all" : choices.includes(aeSel) ? aeSel : choices[0] ?? "";
 
   const save = () => {
     onSaveManifest(pkg.id, {
@@ -137,7 +135,9 @@ function DetailBody({
   };
 
   const doInstall = () => {
-    if (activeTarget === "all") {
+    if (sharedAegp) {
+      onInstall(pkg, {});
+    } else if (activeTarget === "all") {
       onInstallAll(pkg);
     } else if (activeTarget.startsWith("custom:")) {
       const dir = customDirs.find((dir) => `custom:${dir}` === activeTarget);
@@ -151,7 +151,10 @@ function DetailBody({
   // Install state for the currently-selected target (an AE installation).
   const selectedAe = aeInstalls.find((ae) => `ae:${ae.root}` === activeTarget) ?? null;
   const selectedCustomDir = customDirs.find((dir) => `custom:${dir}` === activeTarget) ?? null;
-  const selectedRecord = selectedAe
+  const selectedRecord = sharedAegp
+    ? pkg.installs.find((r) => r.kind === "aegp" && !r.ae && baseName(r.target_dir) === "MediaCore")
+      ?? pkg.installs.find((r) => r.kind === "aegp" || r.kind === "plugin") ?? null
+    : selectedAe
     ? pkg.installs.find((r) => r.ae?.root === selectedAe.root) ?? null
     : selectedCustomDir ? pkg.installs.find((r) => !r.ae && r.target_dir === selectedCustomDir) ?? null : null;
   // Native installers have no target; a record just means "user ran it".
@@ -173,34 +176,7 @@ function DetailBody({
         )}
         <span className={`detail-kind kind-${pkg.kind}`}>{KIND_LABELS[pkg.kind]}</span>
         {editing && (
-          <div className="banner-actions">
-            <button className="banner-edit" onClick={() => onSetBanner(pkg.id)}>
-              <i className="bi bi-image" /> {t("detail.changeBanner")}
-            </button>
-            <button
-              className="banner-edit banner-info-btn"
-              title={t("detail.bannerFromClipboard")}
-              onClick={() => onSetBannerClipboard(pkg.id)}
-            >
-              <i className="bi bi-clipboard" />
-            </button>
-            {pkg.banner && (
-              <button
-                className="banner-edit banner-info-btn"
-                title={t("detail.removeBanner")}
-                onClick={() => onClearBanner(pkg.id)}
-              >
-                <i className="bi bi-trash" />
-              </button>
-            )}
-            <button
-              className="banner-edit banner-info-btn"
-              title={t("detail.bannerSizeTip")}
-              onClick={() => setShowBannerInfo(true)}
-            >
-              <i className="bi bi-info-circle" />
-            </button>
-          </div>
+          <BannerButtons item={pkg} actions={bannerActions} onInfo={() => setShowBannerInfo(true)} />
         )}
       </div>
 
@@ -367,7 +343,7 @@ function DetailBody({
             </p>
           ) : (
             <>
-              <label className="field">
+              {sharedAegp ? <p className="settings-hint">{t("install.mediaCore")}</p> : <label className="field">
                 <select value={activeTarget} onChange={(e) => setAeSel(e.target.value)}>
                   {aeInstalls.length > 1 && (
                     <option value="all">{t("install.allAe", { count: aeInstalls.length })}</option>
@@ -383,7 +359,7 @@ function DetailBody({
                     </option>
                   ))}
                 </select>
-              </label>
+              </label>}
               {selectedRecord ? (
                 <div className="installed-state">
                   <span className="installed-badge">
@@ -415,7 +391,7 @@ function DetailBody({
                       className="btn"
                       disabled={busy}
                       onClick={() =>
-                        onInstall(pkg, { installation: selectedRecord.ae, custom_dir: selectedRecord.ae ? null : selectedRecord.target_dir, label: selectedRecord.label })
+                        sharedAegp ? doInstall() : onInstall(pkg, { installation: selectedRecord.ae, custom_dir: selectedRecord.ae ? null : selectedRecord.target_dir, label: selectedRecord.label })
                       }
                     >
                       <i className="bi bi-arrow-clockwise" /> {t("install.updateBtn")}
@@ -485,7 +461,9 @@ function DetailBody({
                       title={t("install.update")}
                       disabled={busy}
                       onClick={() =>
-                        onInstall(
+                        sharedAegp || (rec.kind === "aegp" && !rec.ae && baseName(rec.target_dir) === "MediaCore")
+                          ? doInstall()
+                          : onInstall(
                           pkg,
                           rec.ae
                             ? { installation: rec.ae, label: rec.label }

@@ -3,10 +3,10 @@ use crate::models::{Package, PackageKind};
 /// Logical primary item. A .plugin is protected as one opaque directory,
 /// including when it is nested inside a generic companion folder.
 pub fn primary(pkg: &Package) -> Option<String> {
-    let kind = if pkg.kind == PackageKind::ScriptUiPanel {
-        PackageKind::Script
-    } else {
-        pkg.kind
+    let kind = match pkg.kind {
+        PackageKind::ScriptUiPanel => PackageKind::Script,
+        PackageKind::Aegp => PackageKind::Plugin,
+        other => other,
     };
     if kind == PackageKind::Plugin {
         for file in &pkg.files {

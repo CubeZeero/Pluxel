@@ -3,19 +3,271 @@
 
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::archive;
+use crate::commands::InstallParams;
 use crate::importer;
-use crate::installer;
 use crate::library::LibraryStore;
-use crate::models::{AeInstallation, Bundle, PackageKind};
+use crate::models::{AeInstallation, Bundle, Package, PackageKind};
+
+// Each test thread owns its temporary directories, including on panic.
+thread_local! {
+    static TEMP_DIRS: std::cell::RefCell<Vec<tempfile::TempDir>> = const { std::cell::RefCell::new(Vec::new()) };
+}
 
 fn tmp(tag: &str) -> PathBuf {
-    let mut p = std::env::temp_dir();
-    p.push(format!("pluxel-test-{tag}-{}", uuid::Uuid::new_v4()));
-    fs::create_dir_all(&p).unwrap();
-    p
+    let dir = tempfile::Builder::new()
+        .prefix(&format!("pluxel-test-{tag}-"))
+        .tempdir()
+        .unwrap();
+    let path = dir.path().to_owned();
+    TEMP_DIRS.with(|dirs| dirs.borrow_mut().push(dir));
+    path
+}
+
+// Exercise the production planner, copy filters and install records. All
+// destinations, including shared MediaCore, stay in the test sandbox.
+fn install(
+    store: &LibraryStore,
+    pkg: &Package,
+    params: InstallParams,
+) -> crate::error::AppResult<Vec<String>> {
+    let updated =
+        crate::deployment::apply_at(store, &[(pkg.id.clone(), params)], &tmp("mediacore"))?;
+    Ok(updated[0].installs.last().unwrap().paths.clone())
+}
+
+fn install_to(
+    store: &LibraryStore,
+    pkg: &Package,
+    dir: &Path,
+) -> crate::error::AppResult<Vec<String>> {
+    install(
+        store,
+        pkg,
+        InstallParams {
+            custom_dir: Some(dir.to_string_lossy().into_owned()),
+            ..Default::default()
+        },
+    )
+}
+
+fn install_to_ae(
+    store: &LibraryStore,
+    pkg: &Package,
+    ae: &AeInstallation,
+    kind: PackageKind,
+    subdir: Option<&str>,
+) -> crate::error::AppResult<Vec<String>> {
+    install(
+        store,
+        pkg,
+        InstallParams {
+            installation: Some(ae.clone()),
+            kind: Some(kind),
+            effect_subdir: subdir.map(str::to_owned),
+            ..Default::default()
+        },
+    )
+}
+
+#[test]
+fn aegp_roundtrip_routes_to_mediacore_and_preserves_primary() {
+    let root = tmp("aegp").canonicalize().unwrap();
+    let store = LibraryStore::new(root.join("vault")).unwrap();
+    let native = if cfg!(target_os = "windows") {
+        let p = root.join("Tool.aex");
+        fs::write(&p, b"native-v1").unwrap();
+        p
+    } else {
+        let p = root.join("Tool.plugin");
+        fs::create_dir_all(p.join("Contents/MacOS")).unwrap();
+        fs::write(p.join("Contents/MacOS/Tool"), b"native-v1").unwrap();
+        p
+    };
+    let mut pkg = importer::import_path(&store, &native).unwrap();
+    assert_eq!(pkg.kind, PackageKind::Plugin); // extension alone remains ambiguous
+    pkg.manifest.install_as = Some(PackageKind::Aegp);
+    importer::rescan(&store, &mut pkg).unwrap();
+    store.upsert(pkg.clone()).unwrap();
+    assert_eq!(pkg.kind, PackageKind::Aegp);
+    assert!(pkg.kind.bundleable());
+    let body = native.file_name().unwrap().to_string_lossy().to_string();
+    assert!(crate::assets::protects(&pkg, &body));
+    assert!(crate::commands::remove_companion(&store, &pkg.id, &body).is_err());
+
+    let companion = root.join("ToolAssets");
+    fs::create_dir(&companion).unwrap();
+    fs::write(companion.join("config.json"), b"{}").unwrap();
+    importer::add_source(&store, &pkg.id, &companion).unwrap();
+    importer::rescan(&store, &mut pkg).unwrap();
+    store.upsert(pkg.clone()).unwrap();
+    assert_eq!(pkg.kind, PackageKind::Aegp);
+    let ae_root = root.join("AE");
+    let ae = AeInstallation {
+        name: "Test AE".into(),
+        version: "2026".into(),
+        root: ae_root.to_string_lossy().into(),
+        scripts_dir: ae_root.join("Scripts").to_string_lossy().into(),
+        scriptui_dir: ae_root
+            .join("Scripts/ScriptUI Panels")
+            .to_string_lossy()
+            .into(),
+        plugins_dir: ae_root.join("Plug-ins").to_string_lossy().into(),
+        cep_extensions_dir: root.join("CEP").to_string_lossy().into(),
+    };
+    let params = crate::commands::InstallParams {
+        installation: Some(ae.clone()),
+        kind: Some(PackageKind::Aegp),
+        custom_dir: None,
+        label: None,
+        elevated: Some(false),
+        effect_subdir: Some("Effects".into()),
+        allow_overwrite: false,
+    };
+    let mediacore = root.join("MediaCore");
+    let effect_dir = ae_root.join("Plug-ins/Effects");
+    let mut legacy = pkg.clone();
+    legacy.kind = PackageKind::Plugin;
+    store.upsert(legacy).unwrap();
+    let mut effect_params = params.clone();
+    effect_params.kind = Some(PackageKind::Plugin);
+    let mut another_ae = ae.clone();
+    another_ae.root = root.join("AE 2").to_string_lossy().into();
+    another_ae.plugins_dir = root.join("AE 2/Plug-ins").to_string_lossy().into();
+    let mut another = effect_params.clone();
+    another.installation = Some(another_ae);
+    crate::deployment::apply_at(
+        &store,
+        &[
+            (pkg.id.clone(), effect_params.clone()),
+            (pkg.id.clone(), another),
+        ],
+        &mediacore,
+    )
+    .unwrap();
+    assert!(effect_dir.join(&body).exists());
+    assert!(root.join("AE 2/Plug-ins/Effects").join(&body).exists());
+    store
+        .upsert(Package {
+            installs: store.get(&pkg.id).unwrap().installs,
+            ..pkg.clone()
+        })
+        .unwrap();
+
+    // Even with an AE version, custom folder, or a kind override on the
+    // request, a stored AEGP deploys once into the shared destination.
+    let mut shared = params.clone();
+    shared.custom_dir = Some(root.join("custom").to_string_lossy().into());
+    shared.kind = Some(PackageKind::Plugin);
+    let installed = crate::deployment::apply_at(
+        &store,
+        &[(pkg.id.clone(), shared), (pkg.id.clone(), params.clone())],
+        &mediacore,
+    )
+    .unwrap();
+    assert_eq!(installed[0].installs.len(), 1);
+    let record = &installed[0].installs[0];
+    assert_eq!(record.kind, PackageKind::Aegp);
+    assert_eq!(Path::new(&record.target_dir), mediacore);
+    assert!(record.ae.is_none());
+    assert!(mediacore.join(&body).exists());
+    assert!(mediacore.join("ToolAssets/config.json").exists());
+    assert!(!effect_dir.join(&body).exists());
+    assert!(!root.join("AE 2/Plug-ins/Effects").join(&body).exists());
+    assert!(!root.join("custom").exists());
+
+    let binary = if native.is_dir() {
+        PathBuf::from(&body).join("Contents/MacOS/Tool")
+    } else {
+        PathBuf::from(&body)
+    };
+    fs::write(store.files_dir(&pkg.id).join(&binary), b"native-v2").unwrap();
+    let shared_update = crate::commands::reinstall_params(&installed[0], record, &params);
+    assert!(shared_update.installation.is_none());
+    assert!(shared_update.custom_dir.is_none());
+    crate::deployment::apply_at(&store, &[(pkg.id.clone(), shared_update)], &mediacore).unwrap();
+    assert_eq!(fs::read(mediacore.join(&binary)).unwrap(), b"native-v2");
+
+    let mut current = store.get(&pkg.id).unwrap();
+    current.kind = PackageKind::Plugin;
+    store.upsert(current).unwrap();
+    crate::deployment::apply_at(&store, &[(pkg.id.clone(), effect_params)], &mediacore).unwrap();
+    assert!(effect_dir.join(&body).exists());
+    assert!(!mediacore.join(&body).exists());
+    assert_eq!(store.get(&pkg.id).unwrap().installs.len(), 1);
+    let mut current = store.get(&pkg.id).unwrap();
+    current.kind = PackageKind::Aegp;
+    store.upsert(current).unwrap();
+
+    let ppf = root.join("Tool.ppf");
+    archive::export_package(&store, &pkg.id, &ppf).unwrap();
+    let copy_store = LibraryStore::new(root.join("imported")).unwrap();
+    let imported = archive::import_archive(&copy_store, &ppf).unwrap();
+    assert_eq!(imported[0].kind, PackageKind::Aegp);
+    assert_eq!(imported[0].manifest.install_as, Some(PackageKind::Aegp));
+    let bundle = Bundle {
+        id: "aegp-series".into(),
+        name: "AEGP series".into(),
+        description: String::new(),
+        author: String::new(),
+        homepage: String::new(),
+        banner: None,
+        package_ids: vec![pkg.id.clone()],
+        created_at: String::new(),
+        updated_at: String::new(),
+    };
+    store.upsert_bundle(bundle).unwrap();
+    let bundle_ppf = root.join("series.ppf");
+    archive::export_bundle(&store, "aegp-series", &bundle_ppf).unwrap();
+    let bundle_store = LibraryStore::new(root.join("bundle-vault")).unwrap();
+    assert_eq!(
+        archive::import_archive(&bundle_store, &bundle_ppf).unwrap()[0].kind,
+        PackageKind::Aegp
+    );
+    let backup = root.join("backup.ppf");
+    archive::export_library(&store, &[], &backup).unwrap();
+    let backup_store = LibraryStore::new(root.join("restored")).unwrap();
+    let restored = archive::import_archive(&backup_store, &backup).unwrap();
+    assert_eq!(restored[0].kind, PackageKind::Aegp);
+    assert!(restored[0].installs.is_empty()); // backup restore never reuses another machine's paths
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[test]
+fn aegp_wrong_platform_is_rejected_before_any_write() {
+    let root = tmp("aegp-os").canonicalize().unwrap();
+    let store = LibraryStore::new(root.join("vault")).unwrap();
+    let wrong = if cfg!(target_os = "macos") {
+        let p = root.join("Wrong.aex");
+        fs::write(&p, b"binary").unwrap();
+        p
+    } else {
+        let p = root.join("Wrong.plugin");
+        fs::create_dir_all(p.join("Contents")).unwrap();
+        fs::write(p.join("Contents/binary"), b"binary").unwrap();
+        p
+    };
+    let mut pkg = importer::import_path(&store, &wrong).unwrap();
+    pkg.manifest.install_as = Some(PackageKind::Aegp);
+    importer::rescan(&store, &mut pkg).unwrap();
+    store.upsert(pkg.clone()).unwrap();
+    let target = root.join("target");
+    let params = crate::commands::InstallParams {
+        installation: None,
+        kind: Some(PackageKind::Aegp),
+        custom_dir: Some(target.to_string_lossy().into()),
+        label: None,
+        elevated: Some(false),
+        effect_subdir: None,
+        allow_overwrite: false,
+    };
+    assert!(crate::deployment::apply(&store, &[(pkg.id.clone(), params)]).is_err());
+    assert!(!target.exists());
+    assert!(store.get(&pkg.id).unwrap().installs.is_empty());
+    fs::remove_dir_all(root).unwrap();
 }
 
 #[test]
@@ -269,7 +521,7 @@ fn script_import_export_import_install_roundtrip() {
     let ae_root = tmp("ae");
     let ae = fake_ae(&ae_root);
     let target = std::path::PathBuf::from(&ae.scripts_dir);
-    let written = installer::install_to(&store, &pkg, &target).unwrap();
+    let written = install_to(&store, &pkg, &target).unwrap();
     assert_eq!(written.len(), 1);
     assert!(ae_root.join("Scripts/Hello.jsx").exists());
 
@@ -291,8 +543,7 @@ fn scriptui_override_targets_panels_folder() {
 
     let ae_root = tmp("ae-ui");
     let ae = fake_ae(&ae_root);
-    let target = std::path::PathBuf::from(&ae.scriptui_dir);
-    installer::install_to(&store, &pkg, &target).unwrap();
+    install_to_ae(&store, &pkg, &ae, PackageKind::ScriptUiPanel, None).unwrap();
     assert!(ae_root.join("Scripts/ScriptUI Panels/Panel.jsx").exists());
 }
 
@@ -407,8 +658,7 @@ fn zxp_installs_by_extracting_into_cep() {
 
     let ae_root = tmp("ae-zxp");
     let ae = fake_ae(&ae_root);
-    let target = std::path::PathBuf::from(&ae.cep_extensions_dir);
-    installer::install_to(&store, &pkg, &target).unwrap();
+    install_to_ae(&store, &pkg, &ae, PackageKind::Zxp, None).unwrap();
     // Extracted into <cep>/MyExt/CSXS/manifest.xml
     assert!(ae_root.join("CEP/MyExt/CSXS/manifest.xml").exists());
 }
@@ -465,7 +715,7 @@ fn companion_files_added_then_installed_together() {
     // Install → all companion files land in Scripts/ preserving structure.
     let ae_root = tmp("ae-comp");
     let target = ae_root.join("Scripts");
-    installer::install_to(&store, &pkg, &target).unwrap();
+    install_to(&store, &pkg, &target).unwrap();
     assert!(ae_root.join("Scripts/Main.jsx").exists());
     assert!(ae_root.join("Scripts/Preset.ffx").exists());
     assert!(ae_root.join("Scripts/images/icon.png").exists());
@@ -520,22 +770,24 @@ fn update_button_reinstalls_current_files() {
     let jsx = work.join("Tool.jsx");
     fs::write(&jsx, "// v1").unwrap();
     let store = LibraryStore::new(tmp("store-upd2")).unwrap();
-    let mut pkg = importer::import_path(&store, &jsx).unwrap();
+    let pkg = importer::import_path(&store, &jsx).unwrap();
 
     let target = tmp("upd-target");
-    installer::install_to(&store, &pkg, &target).unwrap();
+    install_to(&store, &pkg, &target).unwrap();
     assert_eq!(
         fs::read_to_string(target.join("Tool.jsx")).unwrap(),
         "// v1"
     );
 
+    let mut pkg = store.get(&pkg.id).unwrap();
     // The library copy is updated (e.g. user re-imported / replaced files)…
     let v2 = work.join("Tool.jsx");
     fs::write(&v2, "// v2 UPDATED").unwrap();
     importer::replace_files(&store, &mut pkg, &[v2]).unwrap();
+    store.upsert(pkg.clone()).unwrap();
 
     // …and pressing "更新" (re-install to the same target) reflects the change.
-    installer::install_to(&store, &pkg, &target).unwrap();
+    install_to(&store, &pkg, &target).unwrap();
     assert_eq!(
         fs::read_to_string(target.join("Tool.jsx")).unwrap(),
         "// v2 UPDATED",
@@ -556,7 +808,7 @@ fn non_elevated_install_needs_no_uac_for_writable_target() {
 
     // 1) Writable target → installs with NO elevation.
     let writable = tmp("writable-target");
-    let written = installer::install_to(&store, &pkg, &writable).unwrap();
+    let written = install_to(&store, &pkg, &writable).unwrap();
     assert!(
         writable.join("Tool.jsx").exists(),
         "file installed without elevation"
@@ -570,7 +822,7 @@ fn non_elevated_install_needs_no_uac_for_writable_target() {
         use std::os::unix::fs::PermissionsExt;
         let locked = tmp("locked-target");
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
-        let res = installer::install_to(&store, &pkg, &locked);
+        let res = install_to(&store, &pkg, &locked);
         assert!(
             res.is_err(),
             "writing to a read-only folder should fail (→ elevate)"
@@ -724,7 +976,7 @@ fn install_to_ae_routes_by_extension() {
 
     let ae_root = tmp("ae-route");
     let ae = fake_ae(&ae_root);
-    installer::install_to_ae(&store, &pkg, &ae, PackageKind::Script, None).unwrap();
+    install_to_ae(&store, &pkg, &ae, PackageKind::Script, None).unwrap();
 
     // .jsx → Scripts, .aex → Plug-ins, companion image follows primary (Scripts).
     assert!(ae_root.join("Scripts/Tool.jsx").exists());
@@ -753,23 +1005,15 @@ fn install_to_ae_skips_doc_files() {
 
     let ae_root = tmp("ae-doc");
     let ae = fake_ae(&ae_root);
-    let written = installer::install_to_ae(&store, &pkg, &ae, PackageKind::Script, None).unwrap();
+    let written = install_to_ae(&store, &pkg, &ae, PackageKind::Script, None).unwrap();
 
     // ... but is not copied into After Effects; only the script lands.
     assert!(ae_root.join("Scripts/Tool.jsx").exists());
     assert!(!ae_root.join("Scripts/Manual.pdf").exists());
     assert!(written.iter().all(|p| !p.ends_with("Manual.pdf")));
 
-    // Permission-error retries, bundles and batch installs all use this plan.
-    let files = store.files_dir(&pkg.id);
-    let (copies, planned) =
-        installer::plan_copies(&files, |_| PathBuf::from(&ae.scripts_dir)).unwrap();
-    assert_eq!(copies.len(), 1);
-    assert!(copies[0].0.ends_with("Tool.jsx"));
-    assert!(planned.iter().all(|p| !p.ends_with("Manual.pdf")));
-
     let custom = tmp("doc-custom");
-    let written = installer::install_to(&store, &pkg, &custom).unwrap();
+    let written = install_to(&store, &pkg, &custom).unwrap();
     assert_eq!(written.len(), 1);
     assert!(!custom.join("Manual.pdf").exists());
 }
@@ -819,7 +1063,7 @@ fn effect_subdir_nests_plugins() {
 
     let ae_root = tmp("ae-eff");
     let ae = fake_ae(&ae_root);
-    installer::install_to_ae(&store, &pkg, &ae, PackageKind::Plugin, Some("Effects")).unwrap();
+    install_to_ae(&store, &pkg, &ae, PackageKind::Plugin, Some("Effects")).unwrap();
 
     // Plugin nested under Plug-ins/Effects/.
     assert!(ae_root.join("Plug-ins/Effects").join(effect_name).exists());

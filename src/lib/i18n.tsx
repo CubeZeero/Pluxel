@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from "react";
 
-export type Lang = "ja" | "en";
+type Lang = "ja" | "en";
 
 const LANG_KEY = "pluxel.lang";
 
@@ -19,7 +19,7 @@ export const LANGS: { value: Lang; label: string }[] = [
 type Dict = Record<string, string>;
 
 const JA: Dict = {
-  "settings.helperScope": "ヘルパーは標準の AE Scripts／Plug-ins の保存先にのみ対応し、管理者権限での一括処理は最大 128 MiB です。有効時は保護されたカスタム保存先や CEP を含む混在バッチは拒否されます。これらの操作にはヘルパーを解除し、従来のパスワード方式をご利用ください。",
+  "settings.helperScope": "ヘルパーは AE の標準フォルダ（Scripts／Plug-ins）と共有の MediaCore に対応し、管理者権限での一括処理は最大 128 MiB です。有効時は保護されたカスタム保存先や CEP を含む混在バッチは拒否されます。これらの操作にはヘルパーを解除し、従来のパスワード方式をご利用ください。",
   "settings.helperState.notRegistered": "未登録",
   "settings.helperState.requiresApproval": "承認待ち",
   "settings.helperState.notFound": "未検出",
@@ -33,7 +33,6 @@ const JA: Dict = {
   "settings.helperSessionUnlocked": "認証セッション: ロック解除済み",
   "settings.helperSessionLocked": "認証セッション: ロック中（次の管理者操作で認証）",
   "settings.helperUnavailable": "この環境では利用できません",
-  "settings.helperInactive": "無効・承認待ち（{status}）",
   "settings.helperUnknown": "未確認",
   "settings.helperSetup": "ヘルパーを設定",
   "settings.helperRemove": "ヘルパーを解除",
@@ -129,14 +128,8 @@ const JA: Dict = {
   "tab.packages": "パッケージ",
   "tab.bundles": "バンドル",
   "select.mode": "選択モード",
-  "select.count": "{count} 件選択中",
-  "select.install": "選択をインストール",
   "multiInstall.title": "選択したパッケージをインストール",
   "multiInstall.pick": "{count} 件のインストール先(After Effects)を選んでください。既にインストール済みのものは更新されます。",
-  "select.createBundle": "バンドルを作成",
-  "select.chooseBundle": "バンドルを選択…",
-  "select.addToBundle": "追加",
-  "select.clear": "解除",
   "bundle.new": "バンドル作成",
   "bundle.untitled": "新しいバンドル",
   "bundle.emptyTitle": "バンドルがありません",
@@ -173,9 +166,12 @@ const JA: Dict = {
 
   "filter.all": "すべて",
   "filter.bundled": "バンドル済み",
+  "bundle.back": "戻る",
   "kind.script": "スクリプト",
   "kind.scriptui": "ScriptUI",
   "kind.plugin": "エフェクト",
+  "kind.aegp": "AEGP",
+  "install.mediaCore": "MediaCore（対応するAdobeアプリ間で共有）",
   "kind.zxp": "プラグイン (.zxp)",
   "kind.installer": "インストーラー",
   "kind.unknown": "その他",
@@ -218,8 +214,8 @@ const JA: Dict = {
   "install.customFolder": "カスタム",
   "install.allAe": "すべての After Effects ({count})",
   "install.button": "インストール",
-  "install.aexUnsupported": ".aex は Windows 用のエフェクトです。macOS ではインストールできません(保管は可能です)。",
-  "install.pluginUnsupported": ".plugin は macOS 用のエフェクトです。Windows ではインストールできません(保管は可能です)。",
+  "install.aexUnsupported": ".aex は Windows 用のネイティブプラグインです。macOS ではインストールできません(保管は可能です)。",
+  "install.pluginUnsupported": ".plugin は macOS 用のネイティブプラグインです。Windows ではインストールできません(保管は可能です)。",
   "admin.title": "管理者認証",
   "admin.explain": "このインストールには管理者権限が必要です。パスワードはこの起動中のみメモリに保持され、ディスクには保存されません。",
   "admin.password": "管理者パスワード",
@@ -313,7 +309,6 @@ const JA: Dict = {
 
   "toast.added": "{count} 件を追加しました",
   "toast.importCancelled": "取り込みをキャンセルしました",
-  "toast.importedZip": "{count} 件を読み込みました",
   "toast.nothingToExport": "エクスポートするパッケージがありません",
   "toast.exported": "{count} 件を書き出しました",
   "toast.exportedPackage": "{name} を配布用に書き出しました",
@@ -340,7 +335,7 @@ const JA: Dict = {
 };
 
 const EN: Dict = {
-  "settings.helperScope": "The helper supports standard AE Scripts / Plug-ins destinations only, up to 128 MiB per privileged batch. Protected custom destinations and mixed batches containing CEP are rejected while enabled. For these operations, remove the helper to use legacy password mode.",
+  "settings.helperScope": "The helper supports standard AE Scripts and Plug-ins folders and the shared MediaCore folder, up to 128 MiB per privileged batch. Protected custom destinations and mixed batches containing CEP are rejected while enabled. For these operations, remove the helper to use legacy password mode.",
   "settings.helperState.notRegistered": "Not registered",
   "settings.helperState.requiresApproval": "Awaiting approval",
   "settings.helperState.notFound": "Not found",
@@ -354,7 +349,6 @@ const EN: Dict = {
   "settings.helperSessionUnlocked": "Authentication session: unlocked",
   "settings.helperSessionLocked": "Authentication session: locked (authenticate on the next administrator operation)",
   "settings.helperUnavailable": "Unavailable in this environment",
-  "settings.helperInactive": "Disabled / awaiting approval ({status})",
   "settings.helperUnknown": "Not checked",
   "settings.helperSetup": "Set up helper",
   "settings.helperRemove": "Remove helper",
@@ -450,14 +444,8 @@ const EN: Dict = {
   "tab.packages": "Packages",
   "tab.bundles": "Bundles",
   "select.mode": "Select mode",
-  "select.count": "{count} selected",
-  "select.install": "Install selected",
   "multiInstall.title": "Install selected packages",
   "multiInstall.pick": "Choose the After Effects to install {count} package(s) into. Already-installed ones are updated.",
-  "select.createBundle": "Create bundle",
-  "select.chooseBundle": "Select a bundle…",
-  "select.addToBundle": "Add",
-  "select.clear": "Clear",
   "bundle.new": "New bundle",
   "bundle.untitled": "New Bundle",
   "bundle.emptyTitle": "No bundles yet",
@@ -494,9 +482,12 @@ const EN: Dict = {
 
   "filter.all": "All",
   "filter.bundled": "Bundled",
+  "bundle.back": "Back",
   "kind.script": "Script",
   "kind.scriptui": "ScriptUI",
   "kind.plugin": "Effect",
+  "kind.aegp": "AEGP",
+  "install.mediaCore": "MediaCore (shared by compatible Adobe apps)",
   "kind.zxp": "Plugin (.zxp)",
   "kind.installer": "Installer",
   "kind.unknown": "Other",
@@ -540,8 +531,8 @@ const EN: Dict = {
   "install.customFolder": "Custom",
   "install.allAe": "All After Effects ({count})",
   "install.button": "Install",
-  "install.aexUnsupported": ".aex is a Windows effect and cannot be installed on macOS (storage is fine).",
-  "install.pluginUnsupported": ".plugin is a macOS effect and cannot be installed on Windows (storage is fine).",
+  "install.aexUnsupported": ".aex is a Windows native plugin and cannot be installed on macOS (storage is fine).",
+  "install.pluginUnsupported": ".plugin is a macOS native plugin and cannot be installed on Windows (storage is fine).",
   "admin.title": "Administrator authentication",
   "admin.explain": "This install needs administrator access. Your password is kept in memory only for this session and never written to disk.",
   "admin.password": "Administrator password",
@@ -635,7 +626,6 @@ const EN: Dict = {
 
   "toast.added": "Added {count} item(s)",
   "toast.importCancelled": "Import cancelled",
-  "toast.importedZip": "Imported {count} item(s)",
   "toast.nothingToExport": "No packages to export",
   "toast.exported": "Exported {count} item(s)",
   "toast.exportedPackage": "Exported {name} for distribution",
@@ -663,7 +653,7 @@ const EN: Dict = {
 
 const DICTS: Record<Lang, Dict> = { ja: JA, en: EN };
 
-export type TFunc = (key: string, params?: Record<string, string | number>) => string;
+type TFunc = (key: string, params?: Record<string, string | number>) => string;
 
 function translate(lang: Lang, key: string, params?: Record<string, string | number>): string {
   let s = DICTS[lang][key] ?? DICTS.ja[key] ?? key;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { api, type InstallParams } from "./api";
 import { ASSET_FILTER, IMAGE_FILTER, PPF_EXT, PPF_FILTER, PPF_IMPORT_FILTER } from "./constants";
@@ -261,12 +261,12 @@ export function useLibrary() {
 
   /** Shared import tail: reconcile duplicates, refresh, select, and notify. */
   const finishImport = useCallback(
-    async (added: Package[], successKey: string) => {
+    async (added: Package[]) => {
       const { selectId, done } = await reconcile(added);
       await refresh();
       if (selectId) setSelectedId(selectId);
       notify(
-        done ? t(successKey, { count: done }) : t("toast.importCancelled"),
+        done ? t("toast.added", { count: done }) : t("toast.importCancelled"),
         done ? "success" : "info",
       );
     },
@@ -282,7 +282,7 @@ export function useLibrary() {
       if (!accepted) return;
       const added = await api.commitImport(prepared.token);
       committed = true;
-      await finishImport(added, "toast.added");
+      await finishImport(added);
     } finally {
       setImportPreview(null);
       if (!committed) {
@@ -494,37 +494,32 @@ export function useLibrary() {
     [withBusy, refresh, notify, t],
   );
 
-  const setBanner = useCallback(
-    (id: string) =>
-      withBusy(async () => {
-        const [img] = await pickPaths({ multiple: false, directory: false, filters: [IMAGE_FILTER] });
-        if (!img) return;
-        await api.setBanner(id, img);
-        await refresh();
-        notify(t("toast.bannerSet"), "success");
-      }),
-    [withBusy, refresh, notify, t],
-  );
-
-  const setBannerFromClipboard = useCallback(
-    (id: string) =>
-      withBusy(async () => {
-        await api.setBannerClipboard(id);
-        await refresh();
-        notify(t("toast.bannerSet"), "success");
-      }),
-    [withBusy, refresh, notify, t],
-  );
-
-  const clearBanner = useCallback(
-    (id: string) =>
-      withBusy(async () => {
-        await api.clearBanner(id);
-        await refresh();
-        notify(t("toast.bannerRemoved"), "success");
-      }),
-    [withBusy, refresh, notify, t],
-  );
+  const banners = useMemo(() => {
+    function actions(
+      fromFile: (id: string, path: string) => Promise<unknown>,
+      fromClipboard: (id: string) => Promise<unknown>,
+      remove: (id: string) => Promise<unknown>,
+    ) {
+      const apply = (action: () => Promise<unknown>, message = "toast.bannerSet") =>
+        withBusy(async () => {
+          if (await action() === null) return;
+          await refresh();
+          notify(t(message), "success");
+        });
+      return {
+        pick: (id: string) => apply(async () => {
+          const [path] = await pickPaths({ multiple: false, directory: false, filters: [IMAGE_FILTER] });
+          return path ? fromFile(id, path) : null;
+        }),
+        paste: (id: string) => apply(() => fromClipboard(id)),
+        clear: (id: string) => apply(() => remove(id), "toast.bannerRemoved"),
+      };
+    }
+    return {
+      package: actions(api.setBanner, api.setBannerClipboard, api.clearBanner),
+      bundle: actions(api.setBundleBanner, api.setBundleBannerClipboard, api.clearBundleBanner),
+    };
+  }, [withBusy, refresh, notify, t]);
 
   const pickAndAdd = useCallback(
     (id: string, directory: boolean, toastKey: string) =>
@@ -622,38 +617,6 @@ export function useLibrary() {
     [withBusy, refresh, notify, t],
   );
 
-  const setBundleBanner = useCallback(
-    (id: string) =>
-      withBusy(async () => {
-        const [img] = await pickPaths({ multiple: false, directory: false, filters: [IMAGE_FILTER] });
-        if (!img) return;
-        await api.setBundleBanner(id, img);
-        await refresh();
-        notify(t("toast.bannerSet"), "success");
-      }),
-    [withBusy, refresh, notify, t],
-  );
-
-  const setBundleBannerFromClipboard = useCallback(
-    (id: string) =>
-      withBusy(async () => {
-        await api.setBundleBannerClipboard(id);
-        await refresh();
-        notify(t("toast.bannerSet"), "success");
-      }),
-    [withBusy, refresh, notify, t],
-  );
-
-  const clearBundleBanner = useCallback(
-    (id: string) =>
-      withBusy(async () => {
-        await api.clearBundleBanner(id);
-        await refresh();
-        notify(t("toast.bannerRemoved"), "success");
-      }),
-    [withBusy, refresh, notify, t],
-  );
-
   const saveBundle = useCallback(
     (bundle: Bundle) =>
       withBusy(async () => {
@@ -731,9 +694,7 @@ export function useLibrary() {
     removeBundle,
     installBundle,
     exportBundle,
-    setBundleBanner,
-    setBundleBannerFromClipboard,
-    clearBundleBanner,
+    banners,
     busy,
     toast,
     dismissToast: () => setToast(null),
@@ -754,9 +715,6 @@ export function useLibrary() {
     installSelected,
     uninstall,
     saveManifest,
-    setBanner,
-    setBannerFromClipboard,
-    clearBanner,
     addFiles,
     addFolder,
     replaceFiles,

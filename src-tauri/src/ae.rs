@@ -118,12 +118,33 @@ pub fn detect_installations() -> Vec<AeInstallation> {
     out
 }
 
-/// Resolve the target directory inside an installation for a given package kind.
+/// Adobe's shared Creative Cloud plug-in destination.
+pub(crate) fn mediacore_dir() -> PathBuf {
+    #[cfg(target_os = "macos")]
+    {
+        PathBuf::from("/Library/Application Support/Adobe/Common/Plug-ins/7.0/MediaCore")
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::env::var_os("ProgramFiles")
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_absolute())
+            .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"))
+            .join(r"Adobe\Common\Plug-ins\7.0\MediaCore")
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    {
+        PathBuf::new()
+    }
+}
+
+/// Resolve the target directory for a given package kind.
 pub fn target_dir_for(install: &AeInstallation, kind: PackageKind) -> PathBuf {
     match kind {
         PackageKind::Script | PackageKind::Unknown => PathBuf::from(&install.scripts_dir),
         PackageKind::ScriptUiPanel => PathBuf::from(&install.scriptui_dir),
         PackageKind::Plugin => PathBuf::from(&install.plugins_dir),
+        PackageKind::Aegp => mediacore_dir(),
         PackageKind::Zxp => PathBuf::from(&install.cep_extensions_dir),
         // Installers are launched, not copied; Scripts is a harmless fallback.
         PackageKind::Installer => PathBuf::from(&install.scripts_dir),

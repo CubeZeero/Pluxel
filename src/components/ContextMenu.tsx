@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-export interface MenuItem {
+interface MenuItem {
   label: string;
   icon?: string;
   danger?: boolean;

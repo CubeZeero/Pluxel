@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { PackageKind } from "../types";
 
-export type Theme = "light" | "dark";
+type Theme = "light" | "dark";
 const THEME_KEY = "pluxel.theme";
 const KIND_COLOR_KEY = "pluxel.kindColors";
 const EFFECTS_FOLDER_KEY = "pluxel.effectsFolder";
@@ -52,7 +52,6 @@ export const KIND_COLOR_PRESETS = [
   "#ec6bb0", // pink
 ];
 
-
 function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = theme;
 }
@@ -64,29 +63,20 @@ function safeColor(color: unknown, fallback: string): string {
   return typeof color === "string" && HEX_COLOR.test(color.trim()) ? color.trim() : fallback;
 }
 
-
 /* ---------- Per-kind colors ---------- */
 
 /** Distinct, well-separated default colors for each package kind. */
-export const KIND_COLOR_DEFAULTS: Record<PackageKind, string> = {
+const KIND_COLOR_DEFAULTS: Record<PackageKind, string> = {
   script: "#5b8cff",
   "script-ui-panel": "#2bc4b4",
   plugin: "#f2a53c",
+  aegp: "#ec6bb0",
   zxp: "#a978f5",
   installer: "#ef5d63",
   unknown: "#8a93a6",
 };
 
-const KIND_VARS: Record<PackageKind, string> = {
-  script: "--kind-script",
-  "script-ui-panel": "--kind-script-ui-panel",
-  plugin: "--kind-plugin",
-  zxp: "--kind-zxp",
-  installer: "--kind-installer",
-  unknown: "--kind-unknown",
-};
-
-export function currentKindColors(): Record<PackageKind, string> {
+function currentKindColors(): Record<PackageKind, string> {
   try {
     const saved = JSON.parse(localStorage.getItem(KIND_COLOR_KEY) || "{}");
     return Object.fromEntries(Object.entries(KIND_COLOR_DEFAULTS).map(([key, fallback]) => [key, safeColor(saved?.[key], fallback)])) as Record<PackageKind, string>;
@@ -97,8 +87,8 @@ export function currentKindColors(): Record<PackageKind, string> {
 
 function applyKindColors(colors: Record<PackageKind, string>) {
   const root = document.documentElement;
-  for (const k of Object.keys(KIND_VARS) as PackageKind[]) {
-    root.style.setProperty(KIND_VARS[k], safeColor(colors[k], KIND_COLOR_DEFAULTS[k]));
+  for (const k of Object.keys(KIND_COLOR_DEFAULTS) as PackageKind[]) {
+    root.style.setProperty(`--kind-${k}`, safeColor(colors[k], KIND_COLOR_DEFAULTS[k]));
   }
 }
 

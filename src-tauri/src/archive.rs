@@ -12,7 +12,7 @@ use crate::models::{Bundle, Library, Package};
 
 /// A Pluxel export bundle mirrors the on-disk store layout:
 /// ```text
-/// export.zip
+/// backup.ppf
 ///   library.json          index of the included packages
 ///   packages/<id>/...      each package directory verbatim
 /// ```
@@ -22,7 +22,7 @@ fn file_options(opts: SimpleFileOptions, path: &Path) -> AppResult<SimpleFileOpt
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        return Ok(opts.unix_permissions(fs::metadata(path)?.permissions().mode() & 0o777));
+        Ok(opts.unix_permissions(fs::metadata(path)?.permissions().mode() & 0o777))
     }
     #[cfg(not(unix))]
     {
@@ -868,10 +868,10 @@ mod export_tests {
         let f = Fixture::new();
         let source = f.path("Tool.jsx");
         fs::write(&source, b"original script").unwrap();
-        assert!(write_ppf_from_paths(&source, &manifest(), &[source.clone()]).is_err());
+        assert!(write_ppf_from_paths(&source, &manifest(), std::slice::from_ref(&source)).is_err());
         let alias = f.path("alias.ppf");
         fs::hard_link(&source, &alias).unwrap();
-        assert!(write_ppf_from_paths(&alias, &manifest(), &[source.clone()]).is_err());
+        assert!(write_ppf_from_paths(&alias, &manifest(), std::slice::from_ref(&source)).is_err());
         assert_eq!(fs::read(&source).unwrap(), b"original script");
         assert_eq!(fs::read(&alias).unwrap(), b"original script");
         f.clean_temps();
@@ -888,7 +888,9 @@ mod export_tests {
             if existing {
                 fs::write(&dest, b"previous archive").unwrap();
             }
-            assert!(write_ppf_from_paths(&dest, &manifest(), &[input.clone()]).is_err());
+            assert!(
+                write_ppf_from_paths(&dest, &manifest(), std::slice::from_ref(&input)).is_err()
+            );
             if existing {
                 assert_eq!(fs::read(&dest).unwrap(), b"previous archive");
             } else {
@@ -916,15 +918,21 @@ mod export_tests {
         fs::write(input.join("Tool.jsx"), b"script").unwrap();
         let alias = f.path("alias");
         symlink(&input, &alias).unwrap();
-        assert!(
-            write_ppf_from_paths(&alias.join("new.ppf"), &manifest(), &[input.clone()]).is_err()
-        );
+        assert!(write_ppf_from_paths(
+            &alias.join("new.ppf"),
+            &manifest(),
+            std::slice::from_ref(&input)
+        )
+        .is_err());
         let outside = f.path("outside.ppf");
         fs::write(&outside, b"outside").unwrap();
         symlink(&outside, input.join("output.ppf")).unwrap();
-        assert!(
-            write_ppf_from_paths(&input.join("output.ppf"), &manifest(), &[input.clone()]).is_err()
-        );
+        assert!(write_ppf_from_paths(
+            &input.join("output.ppf"),
+            &manifest(),
+            std::slice::from_ref(&input)
+        )
+        .is_err());
         assert_eq!(fs::read(outside).unwrap(), b"outside");
         assert_eq!(fs::read_dir(input).unwrap().count(), 2);
     }

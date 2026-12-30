@@ -289,8 +289,6 @@ char *pluxel_helper_call(const char *operation, const char *payload) {
                     BOOL removed = service.status == SMAppServiceStatusNotRegistered || service.status == SMAppServiceStatusNotFound || [service unregisterAndReturnError:&error];
                     if (removed) [NSUserDefaults.standardUserDefaults setBool:NO forKey:PXRequestedKey];
                     result = removed ? PXSuccess(PXStatus()) : PXError(error.localizedDescription);
-                } else if ([op isEqualToString:@"authenticate"]) {
-                    result = PXAuthenticate();
                 } else if ([op isEqualToString:@"apply"]) {
                     NSData *data = payload ? [[NSString stringWithUTF8String:payload] dataUsingEncoding:NSUTF8StringEncoding] : nil;
                     if (service.status != SMAppServiceStatusEnabled) result = PXError(@"The helper is not approved in System Settings");

@@ -30,8 +30,7 @@ creates no updater archive/signature. Signing timestamps may require network
 access. A locally valid signature does not establish Gatekeeper approval or
 successful privileged-helper registration.
 
-The existing app/config version is 1.2.0; the script does not bump versions,
-commit, publish or push. It replaces the app at
+The script keeps the configured version and does not commit, publish or push. It replaces the app at
 `src-tauri/target/release/bundle/macos/Pluxel.app`. Each run removes any old
 `Pluxel.app.tar.gz` and `.sig` at that location to avoid stale release artifacts.
 
@@ -121,7 +120,8 @@ older local test apps should be kept outside Applications to avoid duplicate
 Launch Services entries.
 
 The helper intentionally limits administrator writes to validated standard AE
-Scripts and Plug-ins destinations, with bounded 128 MiB in-memory snapshots.
+Scripts and Plug-ins destinations and the shared MediaCore folder. In-memory
+snapshots are limited to 128 MiB per batch.
 User-writable installs continue without elevation. For protected custom paths,
 mixed CEP batches or larger snapshots, disable the helper and use the legacy
 administrator authorization path. These boundaries are security/resource

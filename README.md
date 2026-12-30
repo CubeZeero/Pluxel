@@ -30,7 +30,9 @@ Pluxel は、After Effects の **スクリプト・エフェクトプラグイ�
 | スクリプト | `.jsx` / `.js` / `.jsxbin` | Scripts |
 | ScriptUI パネル | `.jsx` / `.jsxbin` | Scripts › ScriptUI Panels |
 | エフェクトプラグイン | `.plugin` / `.aex` | Plug-ins |
-| CEP 拡張 | `.zxp` | CEP Extensions |
+| AEGP | `.plugin` / `.aex` | MediaCore |
+| CEP 拡張 | `.zxp` | AEGP | `.plugin` / `.aex` | MediaCore |
+| CEP Extensions |
 | インストーラー | `.pkg` / `.exe` / `.msi` | 実行(個別) |
 
 ## ダウンロード
@@ -39,13 +41,13 @@ Pluxel は、After Effects の **スクリプト・エフェクトプラグイ�
 
 | プラットフォーム | ファイル |
 | --- | --- |
-| macOS (Apple Silicon) | `Pluxel_1.0.0_aarch64.dmg` |
-| Windows (x64) | `Pluxel_1.0.0_x64-setup.exe`(または `.msi`) |
+| macOS (Apple Silicon) | `Pluxel_x.y.z_aarch64.dmg` |
+| Windows (x64) | `Pluxel_x.y.z_x64-setup.exe`(または `.msi`) |
 
 ## 使い方
 
-1. スクリプトやプラグインのファイル / フォルダを **ウィンドウにドラッグ&ドロップ**(または上部メニュー **File → 追加**)で登録します。
-2. 一覧から項目を選び、詳細パネルで **インストール先(After Effects のバージョン)** を選択します。
+1. スクリプトやプラグインのファイル / フォルダを **ウィンドウにドラッグ&ドロップ**(またはツールバーの **追加**)で登録します。
+2. 一覧から項目を選び、詳細パネルでインストール先を確認します。AEGP はインストール種別を **AEGP** にすると、共有の MediaCore に配置されます。
 3. **インストール** を押すと、種類に応じた正しいフォルダへ配置されます。
 4. あとから **更新**(最新ファイルで再インストール)や **アンインストール** が行えます。
 
@@ -56,10 +58,12 @@ Pluxel は、After Effects の **スクリプト・エフェクトプラグイ�
 Tauri v2(Rust)+ React / TypeScript で構築しています。
 
 ```bash
-npm install
+npm ci
 npm run tauri dev      # 開発起動
-npm run tauri build    # 配布用ビルド (.dmg / .app / .msi / .exe)
+npm run build          # フロントエンドの型チェックとビルド
 ```
+
+macOS の配布用ビルドは [SIGNING.md](SIGNING.md) を参照してください。Windows は更新用の署名鍵を設定し、`npm run tauri build` でインストーラーを生成します。
 
 ### テスト
 

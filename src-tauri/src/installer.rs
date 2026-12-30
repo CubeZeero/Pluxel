@@ -4,12 +4,6 @@ use std::sync::{Mutex, OnceLock};
 
 use crate::ae;
 use crate::error::{AppError, AppResult};
-#[cfg(test)]
-use crate::importer::copy_recursively;
-#[cfg(test)]
-use crate::library::LibraryStore;
-#[cfg(test)]
-use crate::models::Package;
 use crate::models::{AeInstallation, PackageKind};
 
 /// Process-lifetime cache of the admin password used for elevated installs, so
@@ -145,65 +139,6 @@ pub(crate) fn installable_entries(files_dir: &Path) -> AppResult<Vec<PathBuf>> {
     Ok(paths)
 }
 
-/// Extract a `.zxp` (a zip archive) into `<target>/<stem>/` and return the
-/// created extension directory.
-#[cfg(test)]
-fn install_zxp(zxp: &Path, target: &Path) -> AppResult<String> {
-    let stem = zxp
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_else(|| "extension".to_string());
-    let dest = target.join(&stem);
-    fs::create_dir_all(&dest)?;
-    crate::archive::extract_zip(zxp, &dest)?;
-    Ok(dest.to_string_lossy().to_string())
-}
-
-/// Build a clear, actionable write error with the offending path and a hint
-/// about permissions (Permission denied / os error 13 is common when a target
-/// folder such as an app's Plug-ins directory requires elevated privileges).
-#[cfg(test)]
-fn write_err(path: &Path, e: impl std::fmt::Display) -> AppError {
-    let s = e.to_string();
-    let hint = if s.contains("Permission denied") || s.contains("os error 13") {
-        "書き込み権限がありません。管理者権限が必要な場所の可能性があります。別のフォルダを指定するか、フォルダの権限を確認してください。"
-    } else {
-        "書き込めませんでした。"
-    };
-    AppError::msg(format!("{}\n{}\n({e})", hint, path.display()))
-}
-
-/// Install one stored entry into `target_dir`: `.zxp` is extracted, everything
-/// else (files, `.plugin` bundles, companion folders) is copied verbatim.
-#[cfg(test)]
-fn install_entry(src: &Path, target_dir: &Path) -> AppResult<String> {
-    fs::create_dir_all(target_dir).map_err(|e| write_err(target_dir, e))?;
-    if ext_lower(src) == "zxp" {
-        install_zxp(src, target_dir).map_err(|e| write_err(target_dir, e))
-    } else {
-        let name = src.file_name().unwrap_or_default();
-        let dest = target_dir.join(name);
-        copy_recursively(src, &dest).map_err(|e| write_err(&dest, e))?;
-        Ok(dest.to_string_lossy().to_string())
-    }
-}
-
-/// Install every stored entry into a single `target_dir` (used for a
-/// user-chosen custom folder). Returns the absolute paths written.
-#[cfg(test)]
-pub fn install_to(
-    store: &LibraryStore,
-    package: &Package,
-    target_dir: &Path,
-) -> AppResult<Vec<String>> {
-    let files_dir = store.files_dir(&package.id);
-    let mut written = Vec::new();
-    for path in installable_entries(&files_dir)? {
-        written.push(install_entry(&path, target_dir)?);
-    }
-    Ok(written)
-}
-
 /// Resolve the AE folder an entry of `kind` belongs in, honoring a `primary`
 /// override (e.g. a script package marked as a ScriptUI Panel) and routing
 /// unrecognized companion files alongside the primary asset. `effect_subdir`
@@ -216,7 +151,9 @@ pub(crate) fn route(
 ) -> std::path::PathBuf {
     let resolved = match kind {
         PackageKind::Zxp => PackageKind::Zxp,
+        PackageKind::Plugin if primary == PackageKind::Aegp => PackageKind::Aegp,
         PackageKind::Plugin => PackageKind::Plugin,
+        PackageKind::Aegp => PackageKind::Aegp,
         PackageKind::ScriptUiPanel => PackageKind::ScriptUiPanel,
         // A .jsx follows the primary override when it targets ScriptUI Panels.
         PackageKind::Script if primary == PackageKind::ScriptUiPanel => PackageKind::ScriptUiPanel,
@@ -233,27 +170,6 @@ pub(crate) fn route(
         }
     }
     dir
-}
-
-/// Install into an After Effects installation, routing each stored entry to the
-/// correct folder **by file extension** (`.jsx`→Scripts, `.plugin`/`.aex`→
-/// Plug-ins, `.zxp`→CEP), with companion files following the primary asset.
-/// Returns every absolute path written, across all folders.
-#[cfg(test)]
-pub fn install_to_ae(
-    store: &LibraryStore,
-    package: &Package,
-    install: &AeInstallation,
-    primary: PackageKind,
-    effect_subdir: Option<&str>,
-) -> AppResult<Vec<String>> {
-    let files_dir = store.files_dir(&package.id);
-    let mut written = Vec::new();
-    for path in installable_entries(&files_dir)? {
-        let target = route(install, entry_kind(&path), primary, effect_subdir);
-        written.push(install_entry(&path, &target)?);
-    }
-    Ok(written)
 }
 
 /* ---------- Elevated (administrator) install ---------- */
@@ -367,7 +283,7 @@ fn ps_quote(s: &str) -> String {
 
 /// Copy (src → dest) pairs with elevated privileges, prompting the user once
 /// for authentication (password / Touch ID on macOS, UAC on Windows).
-/// Apply a deployment with one authentication prompt. All removals happen
+/// All removals happen
 /// before copies, allowing exact replacement and clear+restore rollback.
 pub fn elevated_apply(pairs: &[(PathBuf, PathBuf)], removes: &[PathBuf]) -> AppResult<()> {
     // Check the final child path as well as its parent custom directory.
@@ -390,10 +306,12 @@ pub fn elevated_apply(pairs: &[(PathBuf, PathBuf)], removes: &[PathBuf]) -> AppR
         if crate::helper::try_apply(pairs, removes)? {
             return Ok(());
         }
-        return run_admin(&macos_apply_script(pairs, removes), "書き込み");
+        run_admin(&macos_apply_script(pairs, removes), "書き込み")
     }
     #[cfg(target_os = "windows")]
-    return run_admin(&windows_apply_script(pairs, removes), "書き込み");
+    {
+        run_admin(&windows_apply_script(pairs, removes), "書き込み")
+    }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     Err(AppError::msg(
         "この OS では管理者権限インストールに未対応です",
@@ -465,29 +383,6 @@ pub(crate) fn windows_apply_script(pairs: &[(PathBuf, PathBuf)], removes: &[Path
             .collect::<Vec<_>>()
             .join("\n"));
     format!("$ErrorActionPreference='Stop';\n{script}")
-}
-
-/// Collect (src → dest) copy pairs for a set of entries, extracting `.zxp`
-/// normally (its CEP target is user-writable and needs no elevation).
-#[cfg(test)]
-pub(crate) fn plan_copies(
-    files_dir: &Path,
-    resolve_target: impl Fn(&Path) -> PathBuf,
-) -> AppResult<(Vec<(PathBuf, PathBuf)>, Vec<String>)> {
-    let mut copies = Vec::new();
-    let mut written = Vec::new();
-    for path in installable_entries(files_dir)? {
-        let target = resolve_target(&path);
-        if ext_lower(&path) == "zxp" {
-            written.push(install_zxp(&path, &target)?);
-        } else {
-            let name = path.file_name().unwrap_or_default();
-            let dest = target.join(name);
-            copies.push((path.clone(), dest.clone()));
-            written.push(dest.to_string_lossy().to_string());
-        }
-    }
-    Ok((copies, written))
 }
 
 /// Remove installed paths with elevated privileges (for files owned by root
@@ -585,7 +480,7 @@ mod tests {
         fs::write(source.join("nested/new-only"), b"new").unwrap();
         fs::create_dir_all(&dest).unwrap();
         fs::write(dest.join("old-only"), b"old").unwrap();
-        copy_recursively(&dest, &backup).unwrap();
+        crate::importer::copy_recursively(&dest, &backup).unwrap();
         fs::create_dir(&obsolete).unwrap();
         fs::write(obsolete.join("obsolete-child"), b"remove").unwrap();
         #[cfg(target_os = "windows")]

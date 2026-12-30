@@ -2,7 +2,7 @@ import type { Package } from "../types";
 
 // Extensions that are directory bundles on disk but treated as a single opaque
 // item (a `.plugin` is a macOS bundle containing many inner files).
-export const BUNDLE_EXTS = [".plugin"];
+const BUNDLE_EXTS = [".plugin"];
 
 /** True when a top path segment is itself a directory bundle (e.g. `.plugin`). */
 export const isBundleSeg = (seg: string) =>
@@ -16,7 +16,7 @@ export const topSeg = (p: string) => {
 
 /** Mirrors assets::primary: protect the body and every containing folder. */
 export function primaryAssetPath(pkg: Package): string | null {
-  const kind = pkg.kind === "script-ui-panel" ? "script" : pkg.kind;
+  const kind = pkg.kind === "script-ui-panel" ? "script" : pkg.kind === "aegp" ? "plugin" : pkg.kind;
   if (kind === "plugin") {
     for (const file of pkg.files) {
       const parts = file.rel_path.split("/");

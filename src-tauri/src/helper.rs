@@ -82,18 +82,6 @@ pub fn configure(register: bool) -> AppResult<HelperStatus> {
     }
 }
 
-pub fn authenticate() -> AppResult<()> {
-    #[cfg(target_os = "macos")]
-    {
-        call("authenticate", serde_json::Value::Null)?;
-        Ok(())
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        Err(AppError::msg("The helper is only supported on macOS"))
-    }
-}
-
 /// Forget user-presence approval without unregistering the system service.
 pub fn lock_session() -> AppResult<()> {
     #[cfg(target_os = "macos")]

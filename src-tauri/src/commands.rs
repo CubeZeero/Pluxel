@@ -188,39 +188,65 @@ pub async fn reinstall_package(
                 "この形式の再インストールには対応していません",
             ));
         }
+        if pkg.kind == PackageKind::Aegp && pkg.installs.iter().any(|r| !r.paths.is_empty()) {
+            crate::deployment::apply(store, &[(id.clone(), params)])?;
+            return store.get(&id);
+        }
         let mut requests = Vec::new();
         for rec in &pkg.installs {
             if rec.paths.is_empty() {
                 continue;
             }
-            let effect_subdir = if rec.kind == PackageKind::Plugin {
-                rec.ae
-                    .as_ref()
-                    .and_then(|ae| {
-                        Path::new(&rec.target_dir)
-                            .strip_prefix(&ae.plugins_dir)
-                            .ok()
-                    })
-                    .filter(|rel| !rel.as_os_str().is_empty())
-                    .map(|rel| rel.to_string_lossy().to_string())
-            } else {
-                None
-            };
-            let one = resolve_install_params(InstallParams {
-                installation: rec.ae.clone(),
-                kind: Some(rec.kind),
-                custom_dir: rec.ae.is_none().then(|| rec.target_dir.clone()),
-                label: Some(rec.label.clone()),
-                elevated: params.elevated,
-                effect_subdir,
-                allow_overwrite: params.allow_overwrite,
-            })?;
+            let one = resolve_install_params(reinstall_params(&pkg, rec, &params))?;
             requests.push((id.clone(), one));
         }
         crate::deployment::apply(store, &requests)?;
         store.get(&id)
     })
     .await
+}
+
+/// Honor native reclassification when restoring/reinstalling recorded targets.
+/// Custom directories remain explicit; changing kinds never moves between them.
+pub(crate) fn reinstall_params(
+    pkg: &Package,
+    rec: &InstallRecord,
+    params: &InstallParams,
+) -> InstallParams {
+    let kind = if pkg.kind.is_native() && rec.kind.is_native() {
+        pkg.kind
+    } else {
+        rec.kind
+    };
+    let effect_subdir = if kind == PackageKind::Plugin {
+        if rec.kind == PackageKind::Plugin {
+            rec.ae
+                .as_ref()
+                .and_then(|ae| {
+                    Path::new(&rec.target_dir)
+                        .strip_prefix(&ae.plugins_dir)
+                        .ok()
+                })
+                .filter(|rel| !rel.as_os_str().is_empty())
+                .map(|rel| rel.to_string_lossy().to_string())
+        } else {
+            params.effect_subdir.clone()
+        }
+    } else {
+        None
+    };
+    let shared = kind == PackageKind::Aegp;
+    let was_shared =
+        rec.kind == PackageKind::Aegp && Path::new(&rec.target_dir) == ae::mediacore_dir();
+    InstallParams {
+        installation: if shared { None } else { rec.ae.clone() },
+        kind: Some(kind),
+        custom_dir: (!shared && !was_shared && rec.ae.is_none()).then(|| rec.target_dir.clone()),
+        label: Some(rec.label.clone()),
+        elevated: params.elevated,
+        effect_subdir,
+        allow_overwrite: params.allow_overwrite,
+    }
 }
 
 /// Copy `src` into `dir` as `banner.<ext>`, returning the stored filename.
@@ -290,17 +316,6 @@ pub fn get_library(app: AppHandle) -> AppResult<Library> {
 #[tauri::command]
 pub fn get_data_dir(app: AppHandle) -> AppResult<String> {
     Ok(store(&app)?.root().to_string_lossy().to_string())
-}
-
-#[tauri::command]
-pub fn import_paths(app: AppHandle, paths: Vec<String>) -> AppResult<Vec<Package>> {
-    let _guard = operation_guard()?;
-    let store = store(&app)?;
-    let mut imported = Vec::new();
-    for p in paths {
-        imported.push(importer::import_path(&store, Path::new(&p))?);
-    }
-    Ok(imported)
 }
 
 /// Attach companion files/folders (e.g. `.ffx`, image assets) to a package.
@@ -430,8 +445,8 @@ pub(crate) fn replace_existing(
     target_id: &str,
     source_id: &str,
 ) -> AppResult<Package> {
-    let mut target = store.get(&target_id)?;
-    let source = store.get(&source_id)?;
+    let mut target = store.get(target_id)?;
+    let source = store.get(source_id)?;
     if !source.installs.is_empty() {
         return Err(AppError::msg(
             "インストール記録のあるパッケージは差し替え元に使用できません",
@@ -443,11 +458,11 @@ pub(crate) fn replace_existing(
     let revision = activity::snapshot(store, &target, "replace_package")?;
     let result = (|| -> AppResult<Package> {
         // Physically replace the target's files with the source's.
-        let tfiles = store.files_dir(&target_id);
+        let tfiles = store.files_dir(target_id);
         if tfiles.exists() {
             std::fs::remove_dir_all(&tfiles)?;
         }
-        importer::copy_recursively(&store.files_dir(&source_id), &tfiles)?;
+        importer::copy_recursively(&store.files_dir(source_id), &tfiles)?;
 
         target.manifest = merged_replace_manifest(target.manifest.clone(), source.manifest.clone());
         target.kind = source.kind;
@@ -458,15 +473,15 @@ pub(crate) fn replace_existing(
             if !crate::library::is_safe_segment(b) {
                 return Err(AppError::msg("バナーのファイル名が不正です"));
             }
-            let sp = store.package_dir(&source_id).join(b);
+            let sp = store.package_dir(source_id).join(b);
             if sp.exists() {
-                std::fs::copy(&sp, store.package_dir(&target_id).join(b))?;
+                std::fs::copy(&sp, store.package_dir(target_id).join(b))?;
                 target.banner = Some(b.clone());
             }
         }
         target.updated_at = now();
 
-        store.write_manifest(&target_id, &target.manifest)?;
+        store.write_manifest(target_id, &target.manifest)?;
         let mut library = store.load()?;
         let entry = library
             .packages
@@ -489,14 +504,14 @@ pub(crate) fn replace_existing(
     })();
     match result {
         Ok(pkg) => {
-            if std::fs::remove_dir_all(store.package_dir(&source_id)).is_err() {
+            if std::fs::remove_dir_all(store.package_dir(source_id)).is_err() {
                 crate::warnings::push("maintenance.warningCleanup");
             }
             log_action(store, "update", Some(&pkg), "");
             Ok(pkg)
         }
         Err(e) => {
-            activity::rollback(store, &target_id, &revision.id)?;
+            activity::rollback(store, target_id, &revision.id)?;
             Err(e)
         }
     }
@@ -892,14 +907,7 @@ pub async fn helper_unregister(app: AppHandle) -> AppResult<crate::helper::Helpe
     library_task(app, |_| crate::helper::configure(false)).await
 }
 
-#[tauri::command]
-pub async fn helper_authenticate() -> AppResult<()> {
-    tauri::async_runtime::spawn_blocking(crate::helper::authenticate)
-        .await
-        .map_err(|e| AppError::msg(e.to_string()))?
-}
-
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Default)]
 pub struct InstallParams {
     /// A detected AE installation (used with `kind` when `custom_dir` is unset).
     pub installation: Option<AeInstallation>,
@@ -915,42 +923,6 @@ pub struct InstallParams {
     pub effect_subdir: Option<String>,
     #[serde(default)]
     pub allow_overwrite: bool,
-}
-
-/// Compute final paths without writing/extracting anything.
-pub(crate) fn planned_paths(
-    store: &LibraryStore,
-    pkg: &Package,
-    params: &InstallParams,
-) -> AppResult<Vec<PathBuf>> {
-    let mut paths = Vec::new();
-    for src in installer::installable_entries(&store.files_dir(&pkg.id))? {
-        let target = if let Some(custom) = params
-            .custom_dir
-            .as_deref()
-            .filter(|s| !s.trim().is_empty())
-        {
-            PathBuf::from(custom)
-        } else {
-            let ae = params
-                .installation
-                .as_ref()
-                .ok_or_else(|| AppError::msg("インストール先が指定されていません"))?;
-            installer::route(
-                ae,
-                installer::entry_kind(&src),
-                params.kind.unwrap_or(pkg.kind),
-                params.effect_subdir.as_deref(),
-            )
-        };
-        let name = if installer::entry_kind(&src) == PackageKind::Zxp {
-            src.file_stem()
-        } else {
-            src.file_name()
-        };
-        paths.push(target.join(name.ok_or_else(|| AppError::msg("ファイル名が不正です"))?));
-    }
-    Ok(paths)
 }
 
 pub(crate) use crate::paths::reject_privileged_dir;
@@ -1140,14 +1112,7 @@ pub async fn export_package(app: AppHandle, id: String, dest: String) -> AppResu
     .await
 }
 
-#[tauri::command]
-pub fn import_archive(app: AppHandle, zip_path: String) -> AppResult<Vec<Package>> {
-    let _guard = operation_guard()?;
-    let store = store(&app)?;
-    archive::import_archive(&store, Path::new(&zip_path))
-}
-
-// ---- Bundles (series of effect plugins / scripts) ----
+// ---- Bundles ----
 
 /// Create a bundle, optionally pre-populated with selected members (filtered to
 /// existing, bundleable packages).

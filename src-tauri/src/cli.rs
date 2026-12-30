@@ -23,7 +23,7 @@ OPTIONS:
     --description <TEXT>   Description
     --homepage <URL>       Homepage URL
     --banner <PATH>        Banner image (.png | .jpg | .jpeg | .webp)
-    --kind <KIND>          script | script-ui-panel | plugin | zxp | installer
+    --kind <KIND>          script | script-ui-panel | plugin | aegp | zxp | installer
                            (auto-detected from the files when omitted)
     --out <PATH>           Output .ppf path (default: ./<name>.ppf)
     -h, --help             Show this help
@@ -146,10 +146,11 @@ fn parse_kind(s: &str) -> Result<PackageKind, String> {
             Ok(PackageKind::ScriptUiPanel)
         }
         "plugin" | "effect" => Ok(PackageKind::Plugin),
+        "aegp" => Ok(PackageKind::Aegp),
         "zxp" => Ok(PackageKind::Zxp),
         "installer" => Ok(PackageKind::Installer),
         other => Err(format!(
-            "unknown kind '{other}' (expected script | script-ui-panel | plugin | zxp | installer)"
+            "unknown kind '{other}' (expected script | script-ui-panel | plugin | aegp | zxp | installer)"
         )),
     }
 }
@@ -159,7 +160,7 @@ fn detect_kind(inputs: &[PathBuf]) -> PackageKind {
     let priority = |k: PackageKind| match k {
         PackageKind::Installer => 5,
         PackageKind::Zxp => 4,
-        PackageKind::Plugin => 3,
+        PackageKind::Plugin | PackageKind::Aegp => 3,
         PackageKind::ScriptUiPanel => 2,
         PackageKind::Script => 1,
         PackageKind::Unknown => 0,
@@ -195,6 +196,32 @@ mod tests {
     use super::*;
     use std::fs;
     use std::io::Read;
+
+    #[test]
+    fn explicit_aegp_kind_survives_cli_distribution_import() {
+        let root = std::env::temp_dir().join(format!("cli-aegp-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&root).unwrap();
+        let input = root.join("General.aex");
+        fs::write(&input, b"aegp fixture").unwrap();
+        let out = root.join("General.ppf");
+        run_inner(&[
+            "--name".into(),
+            "General".into(),
+            "--kind".into(),
+            "aegp".into(),
+            "--out".into(),
+            out.to_string_lossy().into(),
+            input.to_string_lossy().into(),
+        ])
+        .unwrap();
+        let store = crate::library::LibraryStore::new(root.join("vault")).unwrap();
+        let packages = archive::import_archive(&store, &out).unwrap();
+        assert_eq!(packages[0].kind, PackageKind::Aegp);
+        assert_eq!(packages[0].manifest.install_as, Some(PackageKind::Aegp));
+        assert_eq!(parse_kind("AEGP").unwrap(), PackageKind::Aegp);
+        assert_eq!(parse_kind("plugin").unwrap(), PackageKind::Plugin);
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn explicit_banner_round_trip_accepts_arbitrary_names_and_spaces() {
@@ -306,7 +333,10 @@ mod tests {
             r#"{"name":"Foo","tags":["private-client"],"version":"1"}"#,
         )
         .unwrap();
-        assert_eq!(detect_kind(&[input.clone()]), PackageKind::Plugin);
+        assert_eq!(
+            detect_kind(std::slice::from_ref(&input)),
+            PackageKind::Plugin
+        );
         let out = root.join("Foo.ppf");
         assert!(run_inner(&[
             "--name".into(),
